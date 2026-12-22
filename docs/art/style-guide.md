@@ -638,14 +638,15 @@ On pointerdown in a slot (frame 0):
   This is done through director callbacks, not in `apply()`.
 - **Rate limit:**
   - A new call less than **60 ms** after the previous call's start is dropped, unless its priority is higher. A higher-priority call replaces the running pattern (`vibrate` cancels the current one).
-  - Priority: mega > allClear > huge > big > lines > stuck > place > pick > snap.
+  - Priority: mega > allClear > huge > big > lines > stuck > place > pick = squish > snap.
   - Snap ticks follow their own 120 ms rule (§9.13.d).
   - Total pattern length ≤ 400 ms.
 
 | Event | Pattern (ms) |
 |---|---|
 | pick | 10 |
-| snap (optional) | 5 |
+| snap (optional; also when a squeezed gloop is let go) | 5 |
+| squish (a finger dents a gloop, §9.13.o) | 8 |
 | place | 12 |
 | 1 line | 16 |
 | 2 lines | [18, 50, 12] |

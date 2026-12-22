@@ -26,7 +26,7 @@ export function renderShareCard(data: ShareCardData): HTMLCanvasElement {
   const chips = [S.dailyCombo(data.combo), ...(data.biggestPop > 0 ? [S.dailyBiggest(data.biggestPop)] : []), S.linesStat(data.lines)];
   const chipW = 288; const gap = 12; const startX = 540 - (chips.length * chipW + (chips.length - 1) * gap) / 2;
   chips.forEach((label, i) => { const x = startX + i * (chipW + gap); rounded(ctx, x, 898, chipW, 68, 34, withAlpha(PALETTE.ui.panelSolid, 0.92)); ctx.strokeStyle = PALETTE.ui.panelBorder; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, 898, chipW, 68, 34); ctx.stroke(); ctx.fillStyle = PALETTE.ui.textPrimary; ctx.font = '800 32px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label, x + chipW / 2, 943); });
-  if (!data.daily) { ctx.font = '800 44px "Baloo 2", sans-serif'; ctx.fillStyle = PALETTE.ui.gold; ctx.strokeStyle = PALETTE.face.ink; ctx.lineWidth = 8; ctx.strokeText(S.canBeatIt, 540, 1022); ctx.fillText(S.canBeatIt, 540, 1022); }
+  if (!data.daily) { ctx.font = '800 44px "Baloo 2", sans-serif'; ctx.fillStyle = PALETTE.ui.gold; ctx.strokeStyle = PALETTE.face.ink; ctx.lineWidth = 12; ctx.strokeText(S.canBeatIt, 540, 1022); ctx.fillText(S.canBeatIt, 540, 1022); }
   drawCounter(ctx, theme, data);
   const site = shareSiteUrl();
   ctx.font = '700 30px Nunito, sans-serif'; ctx.fillStyle = PALETTE.ui.textSecondary;
@@ -42,7 +42,7 @@ export function renderShareCard(data: ShareCardData): HTMLCanvasElement {
 // spec-note: SG §12 asks for a sky and soft lights. The card now shows the theme's own painted scene, as in the game, with a veil that keeps the words easy to read.
 function drawSky(ctx: CanvasRenderingContext2D, themeId: ThemeKey): void {
   const theme = PALETTE.theme[themeId]; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, COUNTER_Y); ctx.clip(); paintThemeScene(ctx, themeId, { width: W, height: COUNTER_Y, base: COUNTER_Y, u: 2.4, portrait: false, lightX: 930 }, 330, 74);
-  const veil = ctx.createLinearGradient(0, 0, 0, COUNTER_Y); for (const [at, alpha] of [[0, 0.55], [0.22, 0.3], [0.5, 0.3], [0.8, 0.45], [1, 0.1]] as const) veil.addColorStop(at, withAlpha(theme.frameDark, alpha)); ctx.fillStyle = veil; ctx.fillRect(0, 0, W, COUNTER_Y); ctx.restore();
+  const veil = ctx.createLinearGradient(0, 0, 0, COUNTER_Y); for (const [at, alpha] of [[0, 0.55], [0.22, 0.3], [0.5, 0.3], [0.8, 0.5], [0.97, 0.62], [1, 0.3]] as const) veil.addColorStop(at, withAlpha(theme.frameDark, alpha)); ctx.fillStyle = veil; ctx.fillRect(0, 0, W, COUNTER_Y); ctx.restore();
 }
 
 // SG §10 logo: each letter a flavour base, face.ink outline 0.1em, slight per-letter rotation.
