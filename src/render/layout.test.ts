@@ -88,12 +88,13 @@ describe('responsive layout', () => {
     expect(portraitTraySlotWidth(390)).toBeCloseTo(122, 6);
     expect(portraitTraySlotWidth(412)).toBeCloseTo(129.33, 1);
   });
-  it('keeps a side margin of at least 16 px around the tray on a 600 dp tablet (slots capped at 144 px)', () => {
+  it('keeps a side margin of at least 16 px around the tray on a 600 dp tablet (slots line up with the board)', () => {
     const layout = computeLayout(600, 960);
     const first = traySlotRect(0, layout); const last = traySlotRect(2, layout);
     expect(first.x).toBeGreaterThanOrEqual(16);
     expect(last.x + last.width).toBeLessThanOrEqual(600 - 16);
-    expect(first.width).toBeLessThanOrEqual(144);
+    expect(first.x).toBeCloseTo(layout.board.x, 6); expect(last.x + last.width).toBeCloseTo(layout.board.x + layout.board.width, 6);
+    expect(layout.trayCellSize).toBeGreaterThan(30);
   });
   it('sizes tray slots from the column width, not the height, and keeps them apart', () => {
     for (const [width, height] of [[320, 568], [360, 640], [360, 760], [390, 844]] as const) {
@@ -128,7 +129,7 @@ describe('toast lane removed: board and tray never shrink below 080a176 (SG §15
     expect(layout.trayCellSize).toBeGreaterThanOrEqual(base.trayCell - 1e-9);
     expect(layout.gaps.b).toBeGreaterThanOrEqual(Math.min(base.gapB, MIN_GOAL_BOARD_GAP) - 1e-9);
   });
-  it('keeps the 144 px tablet slot cap and the uncapped phone slots', () => {
+  it('keeps at least 144 px tablet slots and the uncapped phone slots', () => {
     expect(portraitTraySlotWidth(412)).toBeCloseTo(129.33, 1);
     expect(portraitTraySlotWidth(600)).toBe(144);
   });

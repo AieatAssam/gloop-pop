@@ -32,8 +32,8 @@ body { color: var(--ui-text-primary); }
 .gloop-topbar .tutorial-topbar-skip { display: none; min-height: 44px; padding: 0 14px; font-size: 16px; pointer-events: auto; }
 .gloop-topbar.is-tutorial .tutorial-topbar-skip { display: inline-flex; }
 .gloop-topbar.is-tutorial .gloop-topbar-actions { display: none; }
-/* spec-note: The tutorial Skip is 44 px tall (the 48 px secondary-button height pushed it to 2 px from the top on 320x568). It sits 8 px below the safe-area inset, so it is 8 px or more from the top edge at every size (SG §11.10). */
-.gloop-topbar.is-tutorial .tutorial-topbar-skip { margin-left: auto; min-height: 44px; align-self: flex-start; margin-top: calc(var(--safe-area-top) + 8px); }
+/* spec-note: The tutorial Skip is 44 px tall and centred in the bar like the menu button, so the two are level at every size (SG §11.10). It used to add the safe-area inset a second time. */
+.gloop-topbar.is-tutorial .tutorial-topbar-skip { margin-left: auto; min-height: 44px; }
 .controls-hint { display: none; }
 /* spec-note: The hint names keys and a mouse drag, so it only shows where a mouse is present; iPads are wide but touch-only. */
 @media (min-width: 700px) and (hover: hover) { .controls-hint { position: absolute; bottom: 28px; left: 50%; display: block; color: var(--ui-text-dim); font: 700 14px/1.2 Nunito, sans-serif; white-space: nowrap; text-align: center; transform: translateX(-50%); pointer-events: none; } }

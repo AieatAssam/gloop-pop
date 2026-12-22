@@ -11,7 +11,7 @@ import { drawGloop, drawGloopTopper, drawPiece, setGaze } from './gloopRenderer'
 import { cubeIdleSquash, drawBoardCube, drawCubePreview } from './cubes';
 import { roundRectPath } from './silhouette';
 import { S } from '../ui/strings';
-import { landscapeScale, PORTRAIT_TRAY_GAP, PORTRAIT_TRAY_MARGIN, portraitTraySlotWidth, type Layout, type Rect } from './layout';
+import { PORTRAIT_TRAY_GAP, PORTRAIT_TRAY_MARGIN, portraitTraySlotWidth, type Layout, type Rect } from './layout';
 import { easeOutBack, easeInBack, easeInQuad } from './easing';
 import { nearMissFacts, type NearMissFacts } from '../core/nearMiss';
 import { spring, type SpringState } from './fx/spring';
@@ -231,7 +231,7 @@ function drawDesktopPanelBacking(ctx: CanvasRenderingContext2D, layout: Layout):
     // A soft light along the top edge that runs out round the corners.
     const lit = ctx.createLinearGradient(0, y, 0, y + 40); lit.addColorStop(0, PALETTE.ui.panelHighlight); lit.addColorStop(1, withAlpha(PALETTE.light.specular, 0)); ctx.strokeStyle = lit; ctx.lineWidth = 1.5; ctx.stroke(roundRectPath(x + 1.5, y + 1.5, width - 3, height - 3, 22.5)); ctx.restore();
   };
-  const u = landscapeScale(layout); panel(layout.score.x, layout.score.y + 12 * u, layout.score.width, 520 * u);
+  panel(layout.score.x, layout.score.y, layout.score.width, layout.score.height); // spec-note: both side panels are as tall as the board, so the three line up.
   panel(layout.tray.x, layout.tray.y, layout.tray.width, layout.tray.height);
 }
 
@@ -273,7 +273,7 @@ function drawHeldShadow(ctx: CanvasRenderingContext2D, cache: Map<string, [HTMLC
 }
 
 export function traySlotRect(index: number, layout: Layout): Rect {
-  if (layout.portrait) { const width = portraitTraySlotWidth(layout.tray.width); const gap = PORTRAIT_TRAY_GAP; const total = width * 3 + gap * 2; const x = layout.tray.x + (layout.tray.width - total) / 2 + index * (width + gap); return { x, y: layout.tray.y + PORTRAIT_TRAY_MARGIN, width, height: Math.max(80, layout.tray.height - PORTRAIT_TRAY_MARGIN * 2) }; }
+  if (layout.portrait) { const width = portraitTraySlotWidth(layout.tray.width, layout.board.width); const gap = PORTRAIT_TRAY_GAP; const total = width * 3 + gap * 2; const x = layout.tray.x + (layout.tray.width - total) / 2 + index * (width + gap); return { x, y: layout.tray.y + PORTRAIT_TRAY_MARGIN, width, height: Math.max(80, layout.tray.height - PORTRAIT_TRAY_MARGIN * 2) }; }
   const width = layout.tray.width; const height = layout.tray.height / 3 - 8; return { x: layout.tray.x, y: layout.tray.y + index * (height + 12), width, height };
 }
 function hasFit(state: GameState, piece: Piece): boolean { return Array.from({ length: 64 }, (_, i) => canPlace(state, state.tray.indexOf(piece), Math.floor(i / 8), i % 8)).some(Boolean); }

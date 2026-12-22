@@ -53,9 +53,9 @@ export const PORTRAIT_TRAY_MARGIN = 4;
 export const PORTRAIT_TRAY_GAP = 8;
 /** SG §15.3 tray slot width: three slots fill the column minus 4 px outer margins and 8 px gaps, so slots are as large as the column allows (112 at 360 wide, 122 at the 390 reference, 129 at 412). Never scaled by height. */
 // spec-note: The old 122 px cap left 7 px of unused width per slot on 412 px phones. The uncapped formula is the one the layout maths gives, so the cap is removed; the piece scale still caps at 26.4 px per cell.
-// spec-note: Capped at 144 px so a 600 dp tablet keeps 76 px side margins. Without the cap the slots ran to within 4 dp of the screen edges (the piece scale is unchanged: 144 / 5.4 is above the 26.4 cap).
+// spec-note: On a tablet the three slots are as wide as the board (never under 144 px each), so they line up with it and keep the board's side margins. On a real iPad the old fixed 144 px slots and 26.4 px cells made tray pieces look lost.
 export const PORTRAIT_TRAY_SLOT_MAX = 144;
-export function portraitTraySlotWidth(columnWidth: number): number { return Math.min(PORTRAIT_TRAY_SLOT_MAX, (columnWidth - PORTRAIT_TRAY_MARGIN * 2 - PORTRAIT_TRAY_GAP * 2) / 3); }
+export function portraitTraySlotWidth(columnWidth: number, boardWidth = 0): number { return Math.min(Math.max(PORTRAIT_TRAY_SLOT_MAX, (boardWidth - PORTRAIT_TRAY_GAP * 2) / 3), (columnWidth - PORTRAIT_TRAY_MARGIN * 2 - PORTRAIT_TRAY_GAP * 2) / 3); }
 
 /** SG §11.8: an in-play toast is at least this tall (its min-height in CSS). */
 export const TOAST_HEIGHT = 40;
@@ -105,6 +105,9 @@ function computePortrait(w: number, h: number, safeTop: number, safeBottom: numb
   const boardSize = Math.max(24, Math.floor(boardRaw / 8) * 8);
   const cellSize = (boardSize - 16) / 8;
   const boardX = (w - boardSize) / 2;
+  const slotCell = portraitTraySlotWidth(w, boardSize) / 5.4;
+  // spec-note: 26.4 px stays the size on phones. Past it, a piece grows up to 0.6 of a board cell when its slot has the width and height for it.
+  const trayCellSize = Math.max(Math.min(26.4, slotCell), Math.min(cellSize * 0.6, slotCell, (trayH - PORTRAIT_TRAY_MARGIN * 2) / 5.4));
   const used = fixedH + boardSize;
   const leftover = Math.max(0, h - used);
   // spec-note: With a goal strip, gap B is 6 px whenever the leftover space allows it. The board is never shrunk to make room (round 12 took a board step on 320x568 and 360x640, which cost 8 to 40 px). On 320x568 with a goal strip the leftover is about 3 px, so gap B is that smaller value.
@@ -123,7 +126,7 @@ function computePortrait(w: number, h: number, safeTop: number, safeBottom: numb
     topBar: rect(0, 0, w, topH), score: rect(0, scoreY, w, scoreH), goalStrip: rect(0, goalY, w, goalH),
     board: rect(boardX, boardY, boardSize, boardSize), combo: rect(0, comboY, w, comboH),
     tray: rect(0, trayY, w, trayH), bottom: rect(0, h - bottomH, w, bottomH),
-    cellSize, trayCellSize: Math.min(26.4, portraitTraySlotWidth(w) / 5.4),
+    cellSize, trayCellSize,
     gaps: { a: gapA, b: gapB, c: gapC },
   };
 }
@@ -139,7 +142,7 @@ function computeLandscape(w: number, h: number, safeTop: number, safeBottom: num
     column: rect(0, 0, w, h), topBar: rect(0, 0, w, 72 * u + safeTop), goalStrip: hasGoalStrip ? rect(left - 288 * u, top + 400 * u, 240 * u, 74 * u) : rect(0, 0, 0, 0), // spec-note: chips sit under the rescue ring; at 300u they covered Stage and Combo.
     score: rect(left - 288 * u, top, 240 * u, size), board,
     combo: rect(left - 288 * u, top + 220 * u, 240 * u, 100 * u),
-    tray: rect(left + size + 48 * u, top + 8 * u, 240 * u, 552 * u),
+    tray: rect(left + size + 48 * u, top, 240 * u, size),
     bottom: rect(0, h - (40 * u + safeBottom), w, 40 * u + safeBottom),
     cellSize: (size - 16 * u) / 8,
     trayCellSize: Math.min(40.8 * u, 240 * u / 5.4, 168 * u / 5.4),
