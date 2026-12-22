@@ -51,6 +51,7 @@ export function nearMissMessages(state: GameState, oldBest: number, fallbackBigg
   }
   const facts = nearMissFacts(state); const result: NearMissMessage[] = [];
   if (oldBest > 0 && state.score > oldBest) result.push({ kind: 'newBest', amount: state.score - oldBest });
+  // spec-note: A score equal to the best is not short of it, so the "Only 0 points short" line never shows.
   else if (oldBest > state.score && oldBest - state.score <= oldBest * 0.15) result.push({ kind: 'bestShort', amount: oldBest - state.score });
   if (result.length < 2 && state.goals && (state.mode === 'classic' || state.mode === 'expert')) {
     const target = nextTarget(state.score, state.goals.floor, state.goals.best); const remaining = target - state.score;

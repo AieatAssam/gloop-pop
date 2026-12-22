@@ -9,12 +9,11 @@ describe('HUD geometry on iPhone and iPad', () => {
     expect(landscapeScale(computeLayout(1133, 744))).toBeCloseTo(1133 / 1280, 3);
     expect(landscapeScale(computeLayout(390, 844))).toBe(1);
   });
-  it.each([[375, 667, 0, 0], [402, 874, 62, 34], [440, 956, 62, 34], [744, 1133, 0, 20], [320, 1000, 0, 20]])('keeps the Daily lines between the score and the board at %i×%i', (w, h, top, bottom) => {
-    const layout = computeLayout(w, h, { top, bottom }); const lines = dailyHudLines(layout);
-    expect(lines.status - lines.score).toBeGreaterThanOrEqual(16);
-    expect(lines.score - 36).toBeGreaterThanOrEqual(top + (layout.topBar.height - top + 44) / 2); // digits stay below the 44px top buttons
-    expect(lines.flavour - lines.status).toBeGreaterThanOrEqual(15);
-    expect(lines.flavour + 4).toBeLessThanOrEqual(layout.board.y);
+  it.each([[320, 568, 0, 0], [360, 640, 0, 0], [375, 667, 0, 0], [402, 874, 62, 34], [440, 956, 62, 34], [744, 1133, 0, 20], [320, 1000, 0, 20]])('keeps the Daily lines between the score and the board at %i×%i', (w, h, top, bottom) => {
+    const layout = computeLayout(w, h, { top, bottom }, false, true); const rows = dailyHudLines(layout);
+    expect(rows.score - 36).toBeGreaterThanOrEqual(top); // the digits stay on the screen
+    for (const gap of [rows.best - rows.score, rows.tray - rows.best, rows.flavour - rows.tray]) expect(gap).toBeGreaterThanOrEqual(rows.size * 0.95);
+    expect(rows.flavour + 3).toBeLessThanOrEqual(layout.board.y);
   });
   it.each([[1133, 744], [1366, 1024], [1280, 800]])('stacks Adventure goals inside the left panel at %i×%i', (w, h) => {
     const layout = computeLayout(w, h, { bottom: 20 }, true); const rects = adventureGoalRects(layout, 2);

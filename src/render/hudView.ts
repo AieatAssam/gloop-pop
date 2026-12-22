@@ -15,7 +15,9 @@ export function drawHud(ctx: CanvasRenderingContext2D, layout: Layout, state: Ga
     const squash = reducedMotion || age < 0 || age >= 120 ? 1 : age < 60 ? 1 - 0.08 * age / 60 : 0.92 + 0.08 * (age - 60) / 60;
     const dangerPulse = !reducedMotion && moves <= 3 && age >= 0 && age < 200 ? 1 + 0.08 * Math.sin(Math.PI * age / 200) : squash;
     ctx.save(); ctx.textAlign = layout.portrait ? 'center' : 'left'; ctx.font = layout.portrait ? '800 52px "Baloo 2",sans-serif' : '800 54px "Baloo 2",sans-serif'; ctx.fillStyle = moves <= 3 ? PALETTE.ui.danger : PALETTE.ui.textPrimary; ctx.translate(x, y); ctx.scale(dangerPulse, dangerPulse); ctx.fillText(text, 0, 0); ctx.restore();
-    ctx.save(); ctx.textAlign = layout.portrait ? 'center' : 'left'; ctx.font = '700 15px Nunito,sans-serif'; ctx.fillStyle = PALETTE.ui.textSecondary; ctx.fillText(S.movesLeft, x, y + 28); ctx.restore(); return state.score;
+    ctx.save(); ctx.textAlign = layout.portrait ? 'center' : 'left'; ctx.font = '700 15px Nunito,sans-serif'; ctx.fillStyle = PALETTE.ui.textSecondary; // spec-note: On 320x568 the score band is 58.8 px, so the label at y + 28 sat under the goal strip and its glyphs were cut. The label now stays 6 px above the band bottom; taller bands keep the old position.
+    const labelY = layout.portrait ? Math.min(y + 28, layout.score.y + layout.score.height - 6) : y + 28;
+    ctx.fillText(S.movesLeft, x, labelY); ctx.restore(); return state.score;
   }
   const duration = reducedMotion ? 150 : Math.min(600, Math.max(150, scoreDuration)); const age = elapsed - scoreStartedAt; const progress = Math.min(1, Math.max(0, age / duration));
   const score = scoreAt(scoreFrom, state.score, age, duration, reducedMotion);
@@ -25,9 +27,14 @@ export function drawHud(ctx: CanvasRenderingContext2D, layout: Layout, state: Ga
   const tier = state.combo >= 12 ? 4 : state.combo >= 8 ? 3 : 0; const flaming = tier >= 3 || elapsed < candyFlameUntil || (flameBreakAt >= 0 && elapsed - flameBreakAt < 400);
   ctx.save(); ctx.textAlign = 'center'; ctx.fillStyle = PALETTE.ui.textPrimary;
   if (layout.portrait) {
-    ctx.font = '800 52px "Baloo 2", sans-serif'; drawScore(ctx, numberFormat.format(Math.round(score)), layout.width / 2, state.mode === 'daily' ? dailyHudLines(layout).score : layout.score.y + layout.score.height * 0.59, elapsed, flaming, flameFlavour, reducedMotion, tier, flameBreakAt, candyFlameUntil, scoreScale, pulseAlpha);
-    if (state.mode === 'daily') { ctx.font = '800 14px Nunito, sans-serif'; ctx.fillStyle = PALETTE.ui.textSecondary; const lines = dailyHudLines(layout); const tray = S.dailyTray(Math.min(30, state.traysDealt)); if (state.score > best && best > 0) ctx.fillStyle = PALETTE.ui.gold; ctx.fillText(best > 0 ? `${state.score > best ? S.newBest : S.best(numberFormat.format(best))} · ${tray}` : tray, layout.width / 2, lines.status); if (state.daily) { ctx.font = '800 14px Nunito, sans-serif'; ctx.fillStyle = PALETTE.ui.gold; ctx.fillText(S.fodDouble(S.flavourName(state.daily.flavourOfDay)), layout.width / 2, lines.flavour); } }
-    if (state.mode !== 'zen' && state.mode !== 'daily' && best > 0) { const isNewBest = state.score > best; ctx.font = '700 15px Nunito, sans-serif'; ctx.fillStyle = isNewBest ? PALETTE.ui.gold : PALETTE.ui.textSecondary; ctx.fillText(isNewBest ? S.newBest : S.best(numberFormat.format(best)), layout.width / 2, layout.score.y + layout.score.height * 0.88); }
+    // spec-note: Daily gets one row per line (score, Best, Tray, Apple pops) inside the taller score band. Before, Best, Tray and Apple pops shared baselines 8 to 11 px apart, so 14 px text collided.
+    const daily = state.mode === 'daily'; const rows = dailyHudLines(layout); const bandY = layout.score.y; const bandH = layout.score.height;
+    ctx.font = '800 52px "Baloo 2", sans-serif'; drawScore(ctx, numberFormat.format(Math.round(score)), layout.width / 2, daily ? rows.score : bandY + bandH * 0.59, elapsed, flaming, flameFlavour, reducedMotion, tier, flameBreakAt, candyFlameUntil, scoreScale, pulseAlpha);
+    if (daily) {
+      ctx.font = `800 ${rows.size}px Nunito, sans-serif`; ctx.fillStyle = PALETTE.ui.textSecondary; ctx.fillText(S.dailyTray(Math.min(30, state.traysDealt)), layout.width / 2, rows.tray);
+      if (state.daily) { ctx.fillStyle = PALETTE.ui.gold; ctx.fillText(S.fodDouble(S.flavourName(state.daily.flavourOfDay)), layout.width / 2, rows.flavour); }
+    }
+    if (state.mode !== 'zen' && best > 0) { const isNewBest = state.score > best; ctx.font = `700 ${daily ? rows.size : 15}px Nunito, sans-serif`; ctx.fillStyle = isNewBest ? PALETTE.ui.gold : PALETTE.ui.textSecondary; ctx.fillText(isNewBest ? S.newBest : S.best(numberFormat.format(best)), layout.width / 2, daily ? rows.best : bandY + bandH * 0.88); }
   } else {
     // spec-note: landscape panel text is inset 10% of the panel width (it sat on the panel edge); Stage sits below the chase bar label instead of on it.
     const sx = landscapeTextX(layout);
@@ -48,6 +55,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, layout: Layout, state: Ga
     else if (state.combo === 0 && comboLostAt >= 0 && lostAge < 200) { ctx.globalAlpha = Math.max(0, 1 - lostAge / 200); ctx.fillStyle = PALETTE.fx.comboLost; ctx.fillText(S.comboLost, baseX, comboY); ctx.globalAlpha = meterAlpha; }
     else if (state.combo >= 2) { ctx.fillStyle = PALETTE.ui.textPrimary; ctx.fillText(S.combo(state.combo, multiplier), baseX, comboY); }
     const pipY = comboY + 18;
+    comboTextRight = showCombo ? baseX + ctx.measureText(S.combo(state.combo, multiplier)).width : 0;
     if (showCombo) for (let i = 0; i < 3; i += 1) { ctx.globalAlpha = meterAlpha * (i === 2 && state.fuse === 1 ? 0.65 + 0.35 * Math.sin(elapsed / 400 * Math.PI * 2) : 1); ctx.fillStyle = i < state.fuse ? PALETTE.fx.comboTier1 : PALETTE.ui.track; ctx.beginPath(); ctx.arc(baseX + 6 + i * 16, pipY, 5, 0, Math.PI * 2); ctx.fill(); }
   }
   ctx.globalAlpha = 1;
@@ -59,13 +67,73 @@ export function drawHud(ctx: CanvasRenderingContext2D, layout: Layout, state: Ga
 function drawScore(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, time: number, flaming: boolean, flavour: number, reduced: boolean, tier: number, flameBreakAt: number, flameUntil: number, scale: number, pulseAlpha: number): void {
   if (flavour < 1 || flavour > 7) flavour = 1; // A sugar cube (8 or 9) has no flavour colours.
   ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale); ctx.translate(-x, -y);
-  if (flaming) { const key = (['cherry','orange','lemon','apple','blueberry','grape','bubblegum'] as const)[flavour - 1]!; const colour = PALETTE.flavour[key].base; ctx.save(); ctx.lineJoin = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = colour; ctx.strokeText(text, x, y);
+  if (flaming) { const key = (['cherry','orange','lemon','apple','blueberry','grape','bubblegum'] as const)[flavour - 1]!; const colour = PALETTE.flavour[key].base; ctx.save(); ctx.lineJoin = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = colour; drawSteadyText(ctx, text, x, y, 'stroke');
     if (!reduced) { ctx.globalCompositeOperation = 'lighter'; const count = tier >= 4 ? 16 : 12; const rate = tier >= 4 ? 34 : 22; const breakFade = flameUntil > time || flameBreakAt < 0 || time - flameBreakAt >= 400 ? 1 : Math.max(0, 1 - (time - flameBreakAt) / 400); for (let i = 0; i < count; i += 1) { const phase = (time * rate / 1000 + i * 1.618) % count; const progress = phase / count; const rise = 18 + progress * 12; const sway = Math.sin(time / 100 + i * 2.1) * 4; const fx = x + (i / (count - 1) - 0.5) * Math.min(120, text.length * 25) + sway; const fy = y - 8 - rise; const size = (1 + 4 * (1 - progress)) * (0.2 + 0.8 * (1 - progress)); const flame = flameSprite(flavour); if (flame) { ctx.globalAlpha = breakFade; ctx.drawImage(flame, fx - size, fy - size * 2, size * 2, size * 3); } } ctx.globalAlpha = 1; }
     ctx.restore();
   }
-  ctx.fillStyle = PALETTE.ui.textPrimary; ctx.fillText(text, x, y);
-  if (pulseAlpha > 0) { const colour = tier >= 4 ? PALETTE.fx.comboTier4 : tier >= 3 ? PALETTE.fx.comboTier3 : tier >= 2 ? PALETTE.fx.comboTier2 : tier >= 1 ? PALETTE.fx.comboTier1 : PALETTE.fx.numberFill; ctx.globalAlpha = pulseAlpha; ctx.fillStyle = colour; ctx.fillText(text, x, y); }
+  ctx.fillStyle = PALETTE.ui.textPrimary; drawSteadyText(ctx, text, x, y, 'fill');
+  if (pulseAlpha > 0) { const colour = tier >= 4 ? PALETTE.fx.comboTier4 : tier >= 3 ? PALETTE.fx.comboTier3 : tier >= 2 ? PALETTE.fx.comboTier2 : tier >= 1 ? PALETTE.fx.comboTier1 : PALETTE.fx.numberFill; ctx.globalAlpha = pulseAlpha; ctx.fillStyle = colour; drawSteadyText(ctx, text, x, y, 'fill'); }
   ctx.restore();
+}
+
+// spec-note: Score digits sit in fixed-width slots (the widest digit of the current font), so a count-up never shifts the digits next to a changing one. The whole number is still centred on x, so it moves only when the digit count grows.
+const advanceCache = new Map<string, number>();
+const glyphWidthCache = new Map<string, number>();
+interface GlyphSprite { canvas: HTMLCanvasElement; width: number; height: number; baseline: number }
+const glyphSpriteCache = new Map<string, GlyphSprite | null>();
+const GLYPH_SPRITE_LIMIT = 256;
+// Digits measured or drawn before the web font arrived would keep the fallback font.
+if (typeof document !== 'undefined') document.fonts?.addEventListener('loadingdone', () => { advanceCache.clear(); glyphWidthCache.clear(); glyphSpriteCache.clear(); });
+
+function glyphWidth(ctx: CanvasRenderingContext2D, glyph: string): number {
+  const key = `${ctx.font}|${glyph}`; let width = glyphWidthCache.get(key);
+  if (width === undefined) { width = ctx.measureText(glyph).width; glyphWidthCache.set(key, width); }
+  return width;
+}
+
+// SG §9.13.i: a scaled count-up changes the text transform every frame. Drawing glyphs straight with fillText re-rasterises them at each new scale, so each glyph is cached once as a 2x sprite and placed with drawImage instead.
+function glyphSprite(ctx: CanvasRenderingContext2D, glyph: string, mode: 'fill' | 'stroke'): GlyphSprite | null {
+  const paint = mode === 'fill' ? ctx.fillStyle : ctx.strokeStyle;
+  // The sprite places the baseline for alphabetic text only; other baselines fall back to fillText.
+  if (typeof paint !== 'string' || typeof document === 'undefined' || ctx.textBaseline !== 'alphabetic') return null;
+  const size = /(\d+(?:\.\d+)?)px/.exec(ctx.font); if (!size) return null;
+  const key = `${ctx.font}|${mode}|${paint}|${mode === 'stroke' ? `${ctx.lineWidth}|${ctx.lineJoin}` : ''}|${glyph}`;
+  const cached = glyphSpriteCache.get(key); if (cached !== undefined) return cached;
+  const fontSize = Number(size[1]); const stroke = mode === 'stroke' ? ctx.lineWidth : 0;
+  const pad = Math.ceil(fontSize * 0.15 + stroke); const width = Math.ceil(glyphWidth(ctx, glyph) + pad * 2); const height = Math.ceil(fontSize * 1.4 + pad * 2); const baseline = pad + fontSize * 1.05;
+  const canvas = document.createElement('canvas'); canvas.width = width * 2; canvas.height = height * 2;
+  const sprite = canvas.getContext('2d');
+  let result: GlyphSprite | null = null;
+  if (sprite) {
+    sprite.scale(2, 2); sprite.font = ctx.font; sprite.textAlign = 'center'; sprite.textBaseline = 'alphabetic';
+    if (mode === 'fill') { sprite.fillStyle = paint; sprite.fillText(glyph, width / 2, baseline); }
+    else { sprite.strokeStyle = paint; sprite.lineWidth = ctx.lineWidth; sprite.lineJoin = ctx.lineJoin; sprite.strokeText(glyph, width / 2, baseline); }
+    result = { canvas, width, height, baseline };
+  }
+  if (glyphSpriteCache.size >= GLYPH_SPRITE_LIMIT) glyphSpriteCache.clear();
+  glyphSpriteCache.set(key, result);
+  return result;
+}
+
+function digitSlot(ctx: CanvasRenderingContext2D): number {
+  let slot = advanceCache.get(ctx.font);
+  if (slot === undefined) { slot = 0; for (const digit of '0123456789') slot = Math.max(slot, glyphWidth(ctx, digit)); advanceCache.set(ctx.font, slot); }
+  return slot;
+}
+
+export function drawSteadyText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, mode: 'fill' | 'stroke'): void {
+  const slot = digitSlot(ctx);
+  const glyphs = [...text]; const widths = glyphs.map((glyph) => glyph >= '0' && glyph <= '9' ? slot : glyphWidth(ctx, glyph));
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  const align = ctx.textAlign; ctx.textAlign = 'center';
+  let cursor = align === 'left' ? x : x - total / 2; // The landscape panel starts its text at x.
+  glyphs.forEach((glyph, index) => {
+    const width = widths[index]!; const centre = cursor + width / 2; const sprite = glyphSprite(ctx, glyph, mode);
+    if (sprite) ctx.drawImage(sprite.canvas, centre - sprite.width / 2, y - sprite.baseline, sprite.width, sprite.height);
+    else if (mode === 'fill') ctx.fillText(glyph, centre, y); else ctx.strokeText(glyph, centre, y);
+    cursor += width;
+  });
+  ctx.textAlign = align;
 }
 
 function drawChaseBar(ctx: CanvasRenderingContext2D, layout: Layout, score: number, best: number, challengeScore: number | undefined, elapsed: number, passedAt: number): void {
@@ -76,6 +144,8 @@ function drawChaseBar(ctx: CanvasRenderingContext2D, layout: Layout, score: numb
 
 function drawSparkle(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void { ctx.beginPath(); ctx.moveTo(x, y - radius); ctx.lineTo(x + radius * 0.28, y - radius * 0.28); ctx.lineTo(x + radius, y); ctx.lineTo(x + radius * 0.28, y + radius * 0.28); ctx.lineTo(x, y + radius); ctx.lineTo(x - radius * 0.28, y + radius * 0.28); ctx.lineTo(x - radius, y); ctx.lineTo(x - radius * 0.28, y - radius * 0.28); ctx.closePath(); ctx.fill(); }
 
+// Right edge of the combo text drawn this frame (portrait), so the rescue label can avoid it on narrow phones.
+let comboTextRight = 0;
 function drawRescue(ctx: CanvasRenderingContext2D, layout: Layout, state: GameState, elapsed: number): void {
   // SG §11.6: a lifebuoy inside a ring of 10 ticks, plus a plain label so new players know what the ring is.
   const x = layout.portrait ? layout.board.x + layout.board.width - 22 : layout.score.x + 120 * landscapeScale(layout); const y = layout.portrait ? layout.combo.y + 22 : layout.score.y + 330 * landscapeScale(layout); const radius = layout.portrait ? 16 : 24 * landscapeScale(layout);
@@ -87,17 +157,20 @@ function drawRescue(ctx: CanvasRenderingContext2D, layout: Layout, state: GameSt
   ctx.restore();
   const label = used ? S.rescueUsed : ready ? S.rescueReady : S.rescueLabel(state.rescue.charge);
   ctx.font = '800 14px Nunito, sans-serif'; ctx.fillStyle = used ? PALETTE.ui.disabledText : ready ? PALETTE.ui.gold : PALETTE.ui.textSecondary;
-  if (layout.portrait) { ctx.textAlign = 'right'; ctx.fillText(label, x - radius - 14, y + 5); } else { ctx.textAlign = 'center'; ctx.fillText(label, x, y + radius + 30 * landscapeScale(layout)); }
+  if (layout.portrait) {
+    // spec-note: On 320 and 360 wide phones the combo text and the rescue label share one row and collided. The label moves down a line when it would overlap the combo text (SG §11.6).
+    const labelRight = x - radius - 14; const labelLeft = labelRight - ctx.measureText(label).width; const sameRow = labelLeft < comboTextRight + 12;
+    ctx.textAlign = 'right'; ctx.fillText(label, labelRight, sameRow ? y + 13 : y + 5);
+  } else { ctx.textAlign = 'center'; ctx.fillText(label, x, y + radius + 30 * landscapeScale(layout)); }
 }
 
 function flameSprite(flavour: number): HTMLCanvasElement | undefined { let sprite = flameSprites.get(flavour); if (sprite || typeof document === 'undefined') return sprite; sprite = document.createElement('canvas'); sprite.width = 32; sprite.height = 48; const context = sprite.getContext('2d'); if (!context) return undefined; const key = (['cherry','orange','lemon','apple','blueberry','grape','bubblegum'] as const)[flavour - 1]!; const gradient = context.createLinearGradient(0, 0, 0, 48); gradient.addColorStop(0, PALETTE.flavour[key].base); gradient.addColorStop(1, PALETTE.ui.gold); context.fillStyle = gradient; context.beginPath(); context.moveTo(16, 48); context.bezierCurveTo(0, 32, 8, 16, 16, 0); context.bezierCurveTo(24, 16, 32, 32, 16, 48); context.fill(); flameSprites.set(flavour, sprite); return sprite; }
 
-/** Portrait Daily text baselines: the status and flavour lines stay below the score digits and above the board. */
-export function dailyHudLines(layout: Layout): { score: number; status: number; flavour: number } {
-  // spec-note: SG §15.1 gives one line (best) here, but Daily also shows the tray count and flavour; best and tray share a line so three lines never overlap on short phones.
-  const flavour = Math.min(layout.score.y + layout.score.height * 0.88 + 17, layout.board.y - 4);
-  const status = flavour - 16;
-  return { score: Math.min(layout.score.y + layout.score.height * 0.59, status - 16), status, flavour };
+/** Portrait Daily text rows: score, best, tray and flavour, evenly spaced in the taller Daily score band. */
+export function dailyHudLines(layout: Layout): { score: number; best: number; tray: number; flavour: number; size: number } {
+  // spec-note: On short phones the band shrinks but 14 px text did not, so the rows touched. The text follows the row height, from 14 px down to 12 px.
+  const { y, height } = layout.score;
+  return { score: y + height * 0.5, best: y + height * 0.655, tray: y + height * 0.81, flavour: y + height * 0.965, size: Math.max(12, Math.min(14, Math.floor(height * 0.155))) };
 }
 
 function landscapeTextX(layout: Layout): number { return layout.score.x + layout.score.width * 0.1; }

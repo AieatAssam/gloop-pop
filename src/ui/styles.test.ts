@@ -5,7 +5,7 @@ const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
 describe('M12 layout styles', () => {
   it('keeps the Claim button inside the mission side column', () => {
-    expect(styles).toMatch(/\.mission-side \.mission-claim \{[^}]*min-height: 40px;[^}]*padding: 0 12px;[^}]*font: 800 18px\/1 "Baloo 2", sans-serif;/);
+    expect(styles).toMatch(/\.mission-side \.mission-claim \{[^}]*min-height: 44px;[^}]*padding: 0 12px;[^}]*font: 800 18px\/1 "Baloo 2", sans-serif;/);
   });
   it('reserves the toast lane above the Adventure result panel', () => {
     expect(styles).toContain('.adventure-result-shade { padding-top: calc(var(--safe-area-top) + 96px); }');
@@ -28,9 +28,14 @@ describe('M13 Adventure map styles', () => {
 });
 
 describe('M14.4 clarity styles', () => {
-  it('moves toasts to the bottom over Adventure result and start cards', () => {
-    expect(styles).toMatch(/#ui:has\([^)]*adventure-result-shade[^)]*\) \.gloop-toast/);
-    expect(styles).toMatch(/#ui:has\([^)]*adventure-modal-shade[^)]*\) \.gloop-toast/);
-    expect(styles).toContain('#ui:has(.gloop-toast):has(.adventure-result-shade) .adventure-result-panel { padding-bottom: 72px; }');
+  it('moves toasts to the bottom only on full screens; Adventure cards and results hide toasts instead (SG §11.8)', () => {
+    expect(styles).toMatch(/#ui:has\(\.screen-wrap\) \.gloop-toast \{/);
+    expect(styles).not.toMatch(/#ui:has\([^)]*adventure-(result|modal)-shade[^)]*\) \.gloop-toast/);
+    expect(styles).toContain('padding-bottom: calc(var(--safe-area-bottom) + 72px); } }');
+    expect(styles).toContain('.adventure-result-shade { padding-top: calc(var(--safe-area-top) + 96px); padding-bottom: calc(var(--safe-area-bottom) + 72px); }');
+  });
+  it('never changes panel layout based on whether a toast is showing', () => {
+    // A toast must not move other elements: no :has(.gloop-toast) rule may touch layout.
+    expect(styles).not.toMatch(/:has\(\.gloop-toast\)[^{]*\{[^}]*(padding|margin|height|top|bottom|transform)/);
   });
 });

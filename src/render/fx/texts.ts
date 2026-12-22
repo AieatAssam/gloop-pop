@@ -31,15 +31,19 @@ export function calmSpot(board: readonly number[], x: number, y: number, width: 
   }
   return best;
 }
+const TEXT_SPRITE_LIMIT = 128;
 export function createTextSprites() {
   const cache = new Map<string, HTMLCanvasElement>(); const active: TextSprite[] = [];
   const sprite = (text: string, size: number, colour: string): HTMLCanvasElement => {
     const key = `${text}|${size}|${colour}`; const found = cache.get(key); if (found) return found;
+    // spec-note: Score labels carry the points, so the key set never ends during a long run. The cache is cleared at 128 sprites (the same bound as the other sprite caches); active labels keep their own canvas.
+    if (cache.size >= TEXT_SPRITE_LIMIT) cache.clear();
     const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d'); if (!ctx) return canvas;
     ctx.font = `800 ${size}px "Baloo 2", sans-serif`; const width = Math.ceil(ctx.measureText(text).width + size * 0.6); const height = Math.ceil(size * 1.7); canvas.width = width * TEXT_DPR; canvas.height = height * TEXT_DPR;
     const draw = canvas.getContext('2d')!; draw.scale(TEXT_DPR, TEXT_DPR); draw.font = `800 ${size}px "Baloo 2", sans-serif`; draw.textAlign = 'center'; draw.textBaseline = 'middle'; draw.lineJoin = 'round'; draw.lineWidth = size * 0.12; draw.shadowColor = PALETTE.light.shadow; draw.shadowOffsetY = 3 * TEXT_DPR; draw.shadowBlur = 3 * TEXT_DPR; draw.strokeStyle = PALETTE.fx.numberOutline; draw.strokeText(text, width / 2, height / 2); draw.shadowColor = 'transparent'; draw.shadowOffsetY = 0; draw.shadowBlur = 0; draw.fillStyle = colour; draw.fillText(text, width / 2, height / 2); cache.set(key, canvas); if (cache.size > 64) cache.delete(cache.keys().next().value!); return canvas;
   };
   return {
+    count(): number { return active.length; }, cacheSize(): number { return cache.size; },
     /** The old score is gone when the new one appears. A fade that is already booked is never put off, or fast moves would pile their scores up. */
     beginStack(at: number, now = at): void { const from = Math.max(now, at - FADE_MS); for (const item of active) item.fadeAt = item.fadeAt < 0 ? from : Math.min(item.fadeAt, from); },
     /** Drawn size of a line, in board units. */

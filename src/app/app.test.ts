@@ -16,7 +16,7 @@ const DAY1 = Date.UTC(2026, 11, 21, 12); const DAY2 = DAY1 + 86_400_000; const K
 let frames: FrameRequestCallback[] = []; let clock = 0; let bound: [EventTarget, string, EventListenerOrEventListenerObject][] = [];
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: DAY1, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ now: DAY1, toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   frames = []; clock = 0; bound = []; localStorage.clear(); history.replaceState(null, '', '/');
   document.body.innerHTML = '<canvas id="game"></canvas><div id="ui"></div>';
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
@@ -324,7 +324,7 @@ describe('progress is never lost or misreported', () => {
   });
   it('shows Stars after Level 50', async () => {
     await boot((save) => { save.profile = { ...save.profile, xp: 49_980 + 2490, level: 50 }; save.inProgress = lastMove(classicRun()); }); toasts(); press('1', ' '); crank(600);
-    expect(overlay()).toContain('Level 50★2'); expect(toasts()).toContain('Lv 50 ★1'); click(S.home); expect(document.querySelector('.home-header')?.textContent).toContain('Lv 50 ★1');
+    expect(overlay()).toContain('Level 50★2'); click(S.playAgain); expect(toasts()).toContain('Lv 50 ★1'); click(S.home); expect(document.querySelector('.home-header')?.textContent).toContain('Lv 50 ★1');
   });
   it('lists the Rivals achievement', async () => { await boot(); click(S.home); click(S.achievements); expect(text()).toContain('Rivals'); });
 });

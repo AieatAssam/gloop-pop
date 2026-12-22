@@ -30,15 +30,15 @@ body { color: var(--ui-text-primary); }
 .gloop-icon-button:focus-visible { outline: 3px solid var(--ui-focus-ring); outline-offset: 3px; }
 .button:focus-visible, .text-button:focus-visible, .daily-topbar-pill:focus-visible, .mode-card:focus-visible, .settings-toggle:focus-visible, select:focus-visible { outline: 3px solid var(--ui-focus-ring); outline-offset: 3px; }
 .gloop-topbar .tutorial-topbar-skip { display: none; min-height: 44px; padding: 0 14px; font-size: 16px; pointer-events: auto; }
+.gloop-topbar.is-tutorial .tutorial-topbar-skip { display: inline-flex; }
 .gloop-topbar.is-tutorial .gloop-topbar-actions { display: none; }
-.gloop-topbar.is-tutorial .tutorial-topbar-skip { margin-left: auto; }
-.tutorial-layer .tutorial-skip { display: none; }
-.tutorial-skip { position: absolute; right: 24px; top: 0; min-height: 44px; pointer-events: auto; }
+/* spec-note: The tutorial Skip is 44 px tall (the 48 px secondary-button height pushed it to 2 px from the top on 320x568). It sits 8 px below the safe-area inset, so it is 8 px or more from the top edge at every size (SG §11.10). */
+.gloop-topbar.is-tutorial .tutorial-topbar-skip { margin-left: auto; min-height: 44px; align-self: flex-start; margin-top: calc(var(--safe-area-top) + 8px); }
 .controls-hint { display: none; }
 /* spec-note: The hint names keys and a mouse drag, so it only shows where a mouse is present; iPads are wide but touch-only. */
 @media (min-width: 700px) and (hover: hover) { .controls-hint { position: absolute; bottom: 28px; left: 50%; display: block; color: var(--ui-text-dim); font: 700 14px/1.2 Nunito, sans-serif; white-space: nowrap; text-align: center; transform: translateX(-50%); pointer-events: none; } }
 .controls-hint[hidden], #ui:has(.gloop-overlay.is-visible) .controls-hint, #ui:has(.gloop-overlay.is-visible) .tutorial-bubble { display: none; }
-.gloop-overlay { position: fixed; inset: 0; z-index: 10; display: none; overflow-y: auto; overscroll-behavior: contain; padding: max(20px, calc(var(--safe-area-top) + 8px)) 20px max(20px, calc(var(--safe-area-bottom) + 8px)); background: var(--ui-scrim); pointer-events: auto; }
+.gloop-overlay { position: fixed; inset: 0; z-index: 10; display: none; overflow-y: auto; overscroll-behavior: contain; padding: max(20px, calc(var(--safe-area-top) + 8px)) 16px max(20px, calc(var(--safe-area-bottom) + 8px)); background: var(--ui-scrim); pointer-events: auto; }
 .gloop-overlay.is-visible { display: flex; }
 /* Auto margins centre the panel and, unlike align-items, keep its top reachable when it is taller than the screen. */
 .gloop-modal { margin: auto; width: min(100%, 360px); display: grid; justify-items: center; gap: 18px; text-align: center; animation: modal-in 220ms cubic-bezier(.34,1.56,.64,1) both; }
@@ -60,26 +60,27 @@ body { color: var(--ui-text-primary); }
 .xp-track { height: 12px; overflow: hidden; border-radius: 6px; background: var(--ui-track); box-shadow: inset 0 1px 2px var(--light-shadow); }
 .xp-levels { display: flex; justify-content: space-between; color: var(--ui-text-secondary); font: 700 14px/1 Nunito, sans-serif; }
 .xp-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(var(--ui-xp-top), var(--ui-xp-bottom)); box-shadow: inset 0 1.5px 1px -0.5px var(--light-specular-soft); transition: width 600ms cubic-bezier(.22,1,.36,1); }
-.gloop-toast { position: fixed; z-index: 20; top: var(--toast-play-top, calc(var(--safe-area-top) + 64px)); left: var(--toast-play-left, 50%); width: max-content; max-width: calc(100vw - 24px); min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 4px 18px; border: 2px solid var(--ui-gold); border-radius: 22px; color: var(--ui-text-primary); background: var(--ui-panel-solid); box-shadow: 0 8px 20px var(--light-shadow-deep), inset 0 1px 0 var(--ui-panel-highlight); font: 800 15px/1.2 "Nunito", sans-serif; transform: translate(-50%, -50%); animation: toast-in 180ms cubic-bezier(.34,1.56,.64,1) both; pointer-events: none; }
+.gloop-toast { position: fixed; z-index: 20; top: var(--toast-play-top, calc(var(--safe-area-top) + 64px)); left: var(--toast-play-left, 50%); width: max-content; max-width: calc(100% - 32px); min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 6px 18px; text-align: center; overflow-wrap: anywhere; border: 2px solid var(--ui-gold); border-radius: 22px; color: var(--ui-text-primary); background: var(--ui-panel-solid); box-shadow: 0 8px 20px var(--light-shadow-deep), inset 0 1px 0 var(--ui-panel-highlight); font: 800 15px/1.2 "Nunito", sans-serif; transform: translate(-50%, -50%); animation: toast-in 180ms cubic-bezier(.34,1.56,.64,1) both; pointer-events: none; }
 /* spec-note: while a tutorial bubble shows above the tray, toasts use the SG y 64 spot so they don't cover it. */
 #ui:where(:has(.tutorial-bubble:not([hidden]))) .gloop-toast { top: calc(var(--safe-area-top) + 64px); left: 50%; }
 .gloop-toast::before { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ui-gold); content: ""; }
 .gloop-toast[data-accent="coin"] { border-color: var(--ui-coin); }.gloop-toast[data-accent="xp"] { border-color: var(--ui-xp-bottom); }.gloop-toast[data-accent="streak"] { border-color: var(--ui-streak); }.gloop-toast[data-accent="freeze"] { border-color: var(--ui-freeze); }
 .gloop-toast[data-accent="coin"]::before { background: var(--ui-coin); }.gloop-toast[data-accent="xp"]::before { background: var(--ui-xp-bottom); }.gloop-toast[data-accent="streak"]::before { background: var(--ui-streak); }.gloop-toast[data-accent="freeze"]::before { background: var(--ui-freeze); }
 .gloop-toast.is-exiting { animation: toast-out 160ms ease both; }
-/* Toasts sit between the Combo and Rescue row and the tray during play (toastPoint in layout.ts). When a panel or a full screen is open they move to the bottom edge so they never cover a panel or screen title (SG §11.8). */
-#ui:has(.gloop-overlay.is-visible) .gloop-toast, #ui:has(.screen-wrap) .gloop-toast, #ui:has(.adventure-result-shade) .gloop-toast, #ui:has(.adventure-modal-shade) .gloop-toast { top: auto; bottom: calc(var(--safe-area-bottom) + 16px); transform: translateX(-50%); }
-/* spec-note: The extra 72px keeps the fixed 40px toast clear of the result panel's last action and bottom edge. */
-#ui:has(.gloop-toast):has(.adventure-result-shade) .adventure-result-panel { padding-bottom: 72px; }
+/* During play toastSpot (layout.ts) places a toast. On a full screen it sits at the bottom edge, and it waits while a panel is open (SG §11.8). */
+#ui:has(.screen-wrap) .gloop-toast { top: auto; bottom: calc(var(--safe-area-bottom) + 16px); transform: translateX(-50%); }
+/* spec-note: The result shade always reserves 72px at the bottom for the toast, which sits there while a result is open. The space is constant, so the panel never moves when a toast appears or leaves. */
 @keyframes toast-in { from { opacity: 0; translate: 0 -20px; } to { opacity: 1; translate: 0 0; } }
 @keyframes toast-out { to { opacity: 0; translate: 0 -8px; } }
 .gloop-modal .button { width: 100%; }
 @keyframes modal-in { from { opacity: 0; transform: translateY(24px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes game-over-in { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
 .screen-wrap { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; overflow: auto; padding: max(16px, var(--safe-area-top)) 16px max(16px, var(--safe-area-bottom)); pointer-events: auto; animation: screen-in 200ms ease both; }
-.full-screen-panel, .home-panel { width: min(100%, 680px); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
-.home-header { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
-.gloop-logo { margin: 0 auto 0 0; color: var(--ui-gold); font: 800 clamp(38px, 8vw, 56px)/1 "Baloo 2", ui-rounded, system-ui, sans-serif; transform: rotate(-2deg); -webkit-text-stroke: 2px var(--face-ink); paint-order: stroke fill; filter: drop-shadow(0 3px var(--ui-primary-lip)); }
+/* spec-note: min-width 0 stops a panel growing past the screen when a row is wider than the phone (grid items default to min-content width). */
+.full-screen-panel, .home-panel { width: min(100%, 680px); min-width: 0; max-width: 100%; max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+/* spec-note: The logo is centred on its own row; the level and coin chips share the row below it, so the title is not pushed off-centre. */
+.home-header { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 12px; }
+.gloop-logo { grid-column: 1 / -1; justify-self: center; margin: 0; color: var(--ui-gold); font: 800 clamp(38px, 8vw, 56px)/1 "Baloo 2", ui-rounded, system-ui, sans-serif; transform: rotate(-2deg); -webkit-text-stroke: 2px var(--face-ink); paint-order: stroke fill; filter: drop-shadow(0 3px var(--ui-primary-lip)); }
 .gloop-logo span { display: inline-block; animation: logo-bob 1800ms ease-in-out infinite; }
 .gloop-logo .logo-word-gap { width: 0.3em; }
 .gloop-logo span:nth-child(3n) { transform: rotate(-3deg); animation-delay: -180ms; }
@@ -94,7 +95,7 @@ body { color: var(--ui-text-primary); }
 /* An odd last card fills its row. */
 .mode-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .mode-card canvas { width: 56px; height: 56px; flex: 0 0 56px; }
-.mode-card-copy { display: grid; gap: 3px; }
+.mode-card-copy { min-width: 0; display: grid; gap: 3px; }
 .mode-card-copy strong { font: 800 18px/1.1 "Baloo 2", sans-serif; }
 .mode-card-copy small { color: var(--ui-text-secondary); font: 700 13px/1.25 "Nunito", sans-serif; }
 .mode-card.is-locked { color: var(--ui-disabled-text); cursor: default; }
@@ -110,16 +111,18 @@ body { color: var(--ui-text-primary); }
 .mission-row { min-height: 68px; display: grid; grid-template-columns: 40px minmax(0,1fr) 96px; align-items: center; gap: 8px; border-top: 1px solid var(--ui-divider); animation: mission-crossfade 160ms ease both; }
 .mission-difficulty { color: var(--ui-gold); font: 800 13px/1 "Nunito", sans-serif; white-space: nowrap; }
 .mission-copy { min-width: 0; display: grid; gap: 5px; }
-.mission-text { color: var(--ui-text-primary); font: 700 14px/1.25 "Nunito", sans-serif; }
+.mission-text { color: var(--ui-text-primary); font: 700 14px/1.25 "Nunito", sans-serif; overflow-wrap: anywhere; }
 .mission-progress-line { display: flex; align-items: center; gap: 8px; }
 .mission-progress-track { height: 8px; flex: 1; overflow: hidden; border-radius: 5px; background: var(--ui-track); }
 .mission-progress-track i { height: 100%; display: block; border-radius: inherit; background: linear-gradient(var(--ui-gold), var(--ui-primary-bottom)); transition: width 180ms ease; }
 .mission-progress-line small, .mission-side small { color: var(--ui-text-secondary); font: 700 13px/1 "Nunito", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* spec-note: The "5 / 40" counter reserves its widest width, so the progress bar keeps the same length when the count grows (no neighbour shift). */
+.mission-progress-line small { min-width: 64px; text-align: right; }
 .mission-side { min-height: 56px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; }
 .mission-change { position: relative; width: 36px; height: 36px; border: 1px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); box-shadow: 0 2px 0 var(--ui-secondary-lip); font: 800 23px/1 "Nunito", sans-serif; cursor: pointer; }
 /* 44 px tap height, grown upward only: the next row paints over anything below the button. */
-.mission-change::after, .mission-claim::after { content: ""; position: absolute; inset: -9px -5px 0; }
-.mission-side .mission-claim { position: relative; min-height: 40px; padding: 0 12px; border-radius: 20px; font: 800 18px/1 "Baloo 2", sans-serif; animation: mission-pulse 1400ms ease-in-out infinite; }
+.mission-change::after { content: ""; position: absolute; inset: -9px -5px 0; }
+.mission-side .mission-claim { min-height: 44px; padding: 0 12px; border-radius: 20px; font: 800 18px/1 "Baloo 2", sans-serif; animation: mission-pulse 1400ms ease-in-out infinite; }
 .mission-done { color: var(--ui-success); font: 700 13px/1 "Nunito", sans-serif; }
 .mission-coin-flight { position: fixed; z-index: 20; width: 16px; height: 16px; border: 1px solid var(--ui-gold); border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--light-specular-soft), var(--ui-coin) 58%, var(--ui-gold)); box-shadow: 0 2px 5px var(--light-shadow); pointer-events: none; }
 .mission-row.is-claimed .mission-text { color: var(--ui-text-secondary); }
@@ -149,7 +152,7 @@ body { color: var(--ui-text-primary); }
 .streak-day { width: 28px; height: 28px; display: grid; place-items: center; border: 2px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-secondary); background: var(--ui-panel-solid); font-size: 14px; font-weight: 800; }
 .streak-day.is-today { border-color: var(--ui-gold); color: var(--ui-gold); }
 .home-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 16px; }
-.text-button { min-height: 44px; border: 0; padding: 8px; color: var(--ui-text-secondary); background: transparent; font: 800 15px "Nunito", sans-serif; text-decoration: underline; cursor: pointer; }
+.text-button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; padding: 8px; color: var(--ui-text-secondary); background: transparent; font: 800 15px "Nunito", sans-serif; text-decoration: underline; cursor: pointer; }
 .full-screen-panel h1 { min-width: 0; margin: 0; color: var(--ui-text-primary); font: 800 34px/1.1 "Baloo 2", sans-serif; overflow-wrap: anywhere; }
 /* Header row wraps on narrow phones instead of pushing the coin count off the panel; sticky keeps back + coins on screen while the list scrolls. */
 .screen-header { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
@@ -157,13 +160,15 @@ body { color: var(--ui-text-primary); }
 .full-screen-panel > .screen-header { position: sticky; top: 0; z-index: 2; padding: 4px 0; background: var(--ui-panel-solid); }
 /* The header sticks below the panel padding, so cover that strip too or scrolled rows show above it. */
 .full-screen-panel > .screen-header::before { content: ""; position: absolute; inset: -24px 0 100%; background: inherit; }
+/* spec-note: A 14 px fade under the sticky header (SG §11.3) so scrolled content fades out instead of being cut off by a hard edge. Palette colours only; no backdrop-filter. */
+.full-screen-panel > .screen-header::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; pointer-events: none; background: linear-gradient(var(--ui-panel-solid), transparent); }
 .screen-back { min-height: 44px; padding: 0 18px; font-size: 16px; }
 .stats-list { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 0; font-size: 14px; }
 .stats-list dt { color: var(--ui-text-secondary); }
 .stats-list dd { margin: 0; color: var(--ui-text-primary); font-weight: 800; text-align: right; }
 .stats-chart { width: 100%; height: 120px; }
-.settings-list { display: grid; gap: 10px; }
-.volume-row { display: grid; grid-template-columns: minmax(112px, 1fr) 160px 44px; }
+.settings-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.settings-row.volume-row { display: grid; grid-template-columns: minmax(112px, 1fr) 160px 44px; }
 .volume-row > label { line-height: 1.25; }
 .volume-row input[type="range"] { -webkit-appearance: none; appearance: none; width: 160px; height: 44px; margin: 0; accent-color: var(--ui-toggle-on); background: transparent; }
 .volume-row input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg,var(--ui-toggle-on) 0%,var(--ui-toggle-on) var(--volume-fill,0%),var(--ui-track) var(--volume-fill,0%),var(--ui-track) 100%); }
@@ -185,6 +190,8 @@ body { color: var(--ui-text-primary); }
 .settings-row select { max-width: 170px; min-height: 44px; padding: 0 10px; border: 2px solid var(--ui-panel-border); border-radius: 12px; color: var(--ui-text-primary); background: var(--ui-panel); font: 800 16px Nunito, sans-serif; }
 .settings-toggle { width: 52px; height: 30px; flex: 0 0 52px; position: relative; border: 0; border-radius: 16px; background: var(--ui-toggle-off); cursor: pointer; }
 .settings-toggle[aria-checked="true"] { background: var(--ui-toggle-on); }
+/* Hit area is 44px tall; the visible switch stays 30px. */
+.settings-toggle::before { content: ""; position: absolute; inset: -7px -6px; }
 .settings-toggle::after { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; border-radius: 50%; background: var(--ui-toggle-knob); box-shadow: 0 2px 5px var(--light-shadow); transition: transform 160ms cubic-bezier(.34,1.56,.64,1); }
 .settings-toggle[aria-checked="true"]::after { transform: translateX(22px); }
 .settings-actions { display: grid; gap: 10px; }
@@ -201,11 +208,10 @@ body { color: var(--ui-text-primary); }
 .tutorial-bubble { position: absolute; left: 50%; width: min(300px, calc(100vw - 32px)); padding: 13px 16px; border: 2px solid var(--ui-panel-border); border-radius: 16px; color: var(--ui-bubble-text); background: var(--ui-bubble); box-shadow: 0 8px 20px var(--light-shadow-deep), inset 0 1px 0 var(--ui-panel-highlight); font: 800 18px/1.25 Nunito, sans-serif; text-align: center; transform: translateX(-50%) scale(.8); animation: bubble-in 200ms cubic-bezier(.34,1.56,.64,1) forwards; }
 .tutorial-bubble::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 14px; height: 14px; border-right: 2px solid var(--ui-panel-border); border-bottom: 2px solid var(--ui-panel-border); background: var(--ui-bubble); transform: translateX(-50%) rotate(45deg); }
 .tutorial-bubble[hidden] { display: none; }
-.tutorial-skip { position: absolute; top: calc(var(--safe-area-top) + 10px); right: max(16px, calc((100vw - 600px) / 2 + 16px)); pointer-events: auto; }
 @keyframes bubble-in { to { transform: translateX(-50%) scale(1); } }
 @keyframes screen-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes logo-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -2px; } }
-@media (max-width: 480px) { .mode-grid { gap: 7px; } .mode-card { gap: 5px; padding: 7px; } .mode-card canvas { width: 44px; height: 44px; flex-basis: 44px; } .mode-card-copy strong { font-size: 16px; } .mode-card-copy small { font-size: 12px; } }
+@media (max-width: 480px) { .mode-grid { grid-template-columns: minmax(0, 1fr); } .mode-card { min-height: 72px; } .mode-card { gap: 5px; padding: 7px; } .mode-card canvas { width: 44px; height: 44px; flex-basis: 44px; } .mode-card-copy strong { font-size: 16px; } .mode-card-copy small { font-size: 12px; } }
 
 /* SG §20.2–20.5: Adventure map, modal cards and result panels. */
 .adventure-screen { display: block; padding: 0; overflow: hidden; background: linear-gradient(180deg, var(--ui-map-top),var(--ui-map-bottom)); }
@@ -235,6 +241,7 @@ body { color: var(--ui-text-primary); }
 /* spec-note: #ui is pointer-events:none and only .button re-enables it; these overlays need it for their × , text buttons and booster tiles. */
 .adventure-modal-shade, .adventure-result-panel { pointer-events: auto; }
 .adventure-level-card,.adventure-result-panel { position: relative; width: min(100%,360px); max-height: 100%; overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+/* spec-note: On short phones the card is taller than the screen. Its body, boosters included, scrolls, so nothing is squashed and Play stays in reach. */
 .adventure-result-shade { padding-top: calc(var(--safe-area-top) + 96px); }.adventure-result-shade .adventure-result-panel { max-height: 100%; }
 .adventure-card-body { min-height: 0; overflow-y: auto; display: grid; gap: 12px; padding: 0 2px 4px; }
 .adventure-card-title { display: grid; gap: 2px; }.adventure-card-title h2,.adventure-result-panel h2 { margin: 0; color: var(--ui-text-primary); font: 800 28px/1.05 "Baloo 2",sans-serif; }.adventure-card-title small,.adventure-star-threshold,.adventure-threshold-row small,.adventure-result-panel small { color: var(--ui-text-secondary); font: 700 14px/1.35 "Nunito",sans-serif; }
@@ -256,8 +263,8 @@ body { color: var(--ui-text-primary); }
 @media (prefers-reduced-motion: reduce) { .adventure-node.is-next { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .adventure-star-fill { animation: none; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .adventure-confetti span { animation: none; opacity: .75; } }
-@media (max-width: 799px) { .adventure-result-shade { align-items: end; padding-top: calc(var(--safe-area-top) + 96px); padding-bottom: calc(var(--safe-area-bottom) + 24px); } }
-@media (min-width: 800px) { .adventure-result-shade { padding-top: calc(var(--safe-area-top) + 96px); }.adventure-level-card,.adventure-result-panel { width: min(100%,420px); }.adventure-header { left: 50%; width: min(100%,600px); height: 72px; transform: translateX(-50%); }.adventure-scroll { top: calc(var(--safe-area-top) + 72px); bottom: calc(var(--safe-area-bottom) + 84px); }.adventure-footer-bar { width: min(100%,600px) !important; height: calc(84px + var(--safe-area-bottom)) !important; }.adventure-footer { height: 52px; min-height: 52px; }.adventure-map-path path { stroke-width: 12; } }
+@media (max-width: 799px) { .adventure-result-shade { align-items: end; padding-top: calc(var(--safe-area-top) + 96px); padding-bottom: calc(var(--safe-area-bottom) + 72px); } }
+@media (min-width: 800px) { .adventure-result-shade { padding-top: calc(var(--safe-area-top) + 96px); padding-bottom: calc(var(--safe-area-bottom) + 72px); }.adventure-level-card,.adventure-result-panel { width: min(100%,420px); }.adventure-header { left: 50%; width: min(100%,600px); height: 72px; transform: translateX(-50%); }.adventure-scroll { top: calc(var(--safe-area-top) + 72px); bottom: calc(var(--safe-area-bottom) + 84px); }.adventure-footer-bar { width: min(100%,600px) !important; height: calc(84px + var(--safe-area-bottom)) !important; }.adventure-footer { height: 52px; min-height: 52px; }.adventure-map-path path { stroke-width: 12; } }
 
 .button {
   min-height: 56px;
@@ -290,8 +297,7 @@ body { color: var(--ui-text-primary); }
   padding: 24px;
   background: var(--ui-panel);
   box-shadow: 0 12px 32px var(--light-shadow-deep), inset 0 1px 0 var(--ui-panel-highlight);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  /* spec-note: backdrop-filter blur(6px) removed (SG §11.3 now says so). It re-blurred the animating canvas every frame: 57 of 340 frames over 20 ms on the Android 8 device. The panel is 92% opaque, so the visual loss is small. */
 }
 .collection-panel { width: min(100%, 820px); }
 .collection-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -326,16 +332,20 @@ body { color: var(--ui-text-primary); }
 /* The logo and both chips never fit one row on a phone: give the logo its own row so Level and coins stay together. */
 @media (max-width: 480px) { .home-header { gap: 8px 12px; } .gloop-logo { flex-basis: 100%; margin: 0; text-align: center; } }
 @media (max-width: 420px) { .full-screen-panel, .home-panel { padding: 16px; } .full-screen-panel h1 { font-size: 28px; } .screen-header { gap: 10px; } .adventure-header h1 { font-size: 24px; } .adventure-chips { gap: 6px; } .adventure-chip { padding: 6px 8px; font-size: 13px; } }
-@media(max-width:600px){.collection-grid{grid-template-columns:1fr}.achievement-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 6px}.achievement-badge{width:68px;height:68px;border-radius:18px}.achievement-face{width:30px;height:30px}}
-@media(max-width:480px){.volume-row{grid-template-columns:minmax(48px,1fr) 160px 40px;gap:8px;padding-inline:8px}.volume-row input[type="range"]{width:160px}}
 @media (max-width: 360px) { .mode-grid { grid-template-columns: 1fr; } .mode-card { min-height: 64px; } }
-@media(max-width:360px){.volume-row{grid-template-columns:minmax(0,1fr) 110px 40px}.volume-row input[type="range"]{width:110px}}
-@media(min-width:700px){.volume-row{grid-template-columns:minmax(112px,1fr) 200px 44px}.volume-row input[type="range"]{width:200px}}
+@media(max-width:600px){.collection-grid{grid-template-columns:1fr}/* spec-note: At phone widths the 68 px badges sit centred in 1/3 columns, which left the outer badges 12 px inside the header edges. The grid bleeds past the panel padding by (width - 216 px) / 4 on each side, which puts the outer 68 px badges exactly on the Back button and count edges at any phone width (19 px at 360, 9 px at 320). */
+.achievement-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 6px}@media (max-width:480px){.achievement-grid{margin:0 -14px}}/* spec-note: The bleed applies to phones only (480 px and under). It is a fixed 14 px into the panel padding, so the grid's outer edge sits 20 px from the screen edge at every phone width (the old bleed was a fraction of the panel width, which put the cards 2 px from the edge at 412 wide and 8 px from it at 390). 14 px keeps the grid 2 px inside the panel border. The 3 columns are 104 px at 360 wide and 120 px at 412. */
+.achievement-panel{overflow-x:hidden}.achievement-card{padding:0 6px}.achievement-badge{width:68px;height:68px;border-radius:18px}.achievement-face{width:30px;height:30px}}
+/* spec-note: .settings-row sets display:flex later in the sheet, so .volume-row never became a grid before. The selector now names both classes. On phones the label sits on its own line and the slider starts at the same left edge in both volume rows, so labels never wrap unevenly (SG §11.14 puts a 160 px slider beside the label, which is 48 to 60 px wide at 320 to 360 dp). */
+@media(max-width:480px){.settings-row.volume-row{grid-template-columns:minmax(0,1fr) 44px;grid-template-areas:"label label" "slider value";gap:6px 8px}.volume-row > label{grid-area:label;white-space:nowrap}.volume-row input[type="range"]{grid-area:slider;width:100%;min-width:0;margin:0}.volume-row .volume-value{grid-area:value;align-self:center}}
+@media(min-width:700px){.settings-row.volume-row{grid-template-columns:minmax(112px,1fr) 200px 44px}.volume-row input[type="range"]{width:200px}}
 .collection-preview-pop { animation: preview-particle-turn 1800ms ease-in-out infinite alternate; }
 @keyframes preview-particle-turn { from { transform: rotate(-4deg) scale(.98); } to { transform: rotate(4deg) scale(1.02); } }
 
 /* Review pass (25 Oct 2026): result-panel hierarchy. One primary action, compact share actions side by side, Home as a text button. */
 .gloop-button-row { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; margin-top: -6px; }
+/* spec-note: Two side-by-side buttons: 'Challenge a friend' wrapped to two lines beside one-line 'Share image' at 360 px. The labels use 16 px with 10 px side padding so both sit on one line. */
+.gloop-button-row .button { padding: 0 10px; font-size: 16px; }
 .gloop-modal .button--compact { min-height: 46px; padding: 0 10px; font-size: 16px; line-height: 1.1; }
 .gloop-modal .text-button { min-height: 44px; margin-top: -10px; font-size: 16px; }
 .gloop-result-best.is-new { padding: 5px 16px; border-radius: 999px; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-primary-top), var(--ui-gold)); box-shadow: 0 3px 0 var(--ui-primary-lip); }
@@ -346,7 +356,7 @@ body { color: var(--ui-text-primary); }
 .mode-card-copy .mode-card-note { color: var(--ui-gold); }
 .mode-lock { width: 24px; height: 24px; flex: 0 0 24px; color: var(--ui-text-secondary); }
 .mode-lock svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.streak-strip { gap: 10px; }
+.streak-strip { gap: 8px; }
 .streak-day-wrap { display: grid; justify-items: center; gap: 4px; color: var(--ui-text-secondary); font: 800 14px/1 Nunito, sans-serif; }
 .streak-day-wrap small, .missions-footer small, .run-highlight-gloop small { font-size: inherit; }
 .streak-day { width: 32px; height: 32px; color: var(--ui-text-on-primary); font-size: 16px; }
@@ -381,3 +391,12 @@ body { color: var(--ui-text-primary); }
 .desktop-only { display: none; }
 @media (min-width: 700px) and (hover: hover) { .desktop-only { display: block; } }
 @media (max-width: 480px) { .how-to-demo { grid-template-columns: 1fr; } }
+/* Narrow phones (320 CSS px wide): the 7-day streak strip must fit the panel, or its centred ends spill past both edges. */
+@media (max-width: 340px) { .streak-strip { gap: 4px; } .streak-day { width: 26px; height: 26px; } }
+/* Round 3: short phones keep the result cards inside the screen without clipping their buttons. */
+@media (max-height: 640px) { .adventure-level-card, .adventure-result-panel { padding: 16px; gap: 8px; } .adventure-result-shade { padding-top: calc(var(--safe-area-top) + 72px); } }
+@media (max-height: 800px) { .daily-result-panel { gap: 10px; } }
+/* Round 3: result panels fit on 320x568 and 360x640 without scrolling past the actions. */
+@media (max-height: 700px) { .gloop-modal { gap: 10px; } .gloop-modal h1 { font-size: 26px; } .gloop-result-score { font-size: 46px; } .gloop-rewards { gap: 4px; } .gloop-result-note { font-size: 14px; } }
+/* spec-note: On phones 800 px tall or less (a real 360x760 game over also ran off the screen with three mission and near-miss lines), the game-over panel is 16 px inside and its gloop picture is 72 px, so "Play again" and the share row fit above the toast space without scrolling on 320x568 and 360x640. */
+@media (max-height: 800px) { .gloop-modal--game-over { padding: 16px 20px; gap: 8px; } .gloop-modal--game-over .run-highlight-gloop canvas { width: 72px; height: 72px; } }

@@ -89,6 +89,7 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │   │   ├─ app.ts             # top-level state machine (§5), wires everything
 │   │   ├─ session.ts         # owns current GameState, autosave, resume
 │   │   ├─ demoScenes.ts      # debug-only deterministic capture states for game-feel QA
+│   │   ├─ qaHook.ts          # Android QA hook window.__gloopQa; imported only when VITE_QA_HOOK is "true"
 │   │   ├─ router.ts          # screen stack + history.pushState
 │   │   └─ clock.ts           # injectable now() for UTC day logic (tests can fake it)
 │   ├─ input/
@@ -99,6 +100,7 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │   │   ├─ colour.ts          # withAlpha, mix (only helpers allowed)
 │   │   ├─ easing.ts          # SG §9.0
 │   │   ├─ canvas.ts          # DPR setup, resize, adaptive DPR
+│   │   ├─ canvas.test.ts     # DPR budget and adaptive-DPR detectors (pure)
 │   │   ├─ layout.ts          # SG §15 (pure, tested)
 │   │   ├─ loop.ts            # rAF loop; reused R/W/B clock frame (§9.13.a)
 │   │   ├─ background.ts      # SG §7, themes §14
@@ -112,10 +114,12 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │   │   ├─ boardView.ts       # board layer, animated cells, ghost/previews
 │   │   ├─ trayView.ts        # tray slots, deal animation, dragged piece
 │   │   ├─ hudView.ts         # score, best, combo meter (canvas parts)
+│   │   ├─ hudView.test.ts    # score digit slots (SG §9.13.i)
 │   │   ├─ goalStrip.ts       # M12.2/M12.5: SG §20.7 target and mini pills, Adventure goal chips
 │   │   ├─ cubes.ts           # M12.4: SG §20.1 sugar and hard cube sprites
 │   │   ├─ director.ts        # turns GameEvents into timed animations/fx/sfx cues (SG §9)
 │   │   ├─ heldPiece.ts       # pure pickup and drag spring transforms (§9.13.b–c)
+│   │   ├─ dragGhost.ts      # outline-only ghost for invalid drop spots, preview plan (SG §8.3–8.4)
 │   │   ├─ fx/particles.ts, fx/shake.ts, fx/texts.ts, fx/tweens.ts, fx/hitStop.ts, fx/slowMo.ts, fx/spring.ts, fx/pool.ts
 │   │   ├─ fx/softBody.ts     # the spring lattice that bends a gloop (pure, tested)
 │   │   ├─ fx/burstGloops.ts  # gloops on their way out: one body that loses its cells (tested)
@@ -315,6 +319,7 @@ pointer/keyboard ─► input model ─► session.dispatch(action)
   - Measured after M14.2 (includes `sw.js`; pre-M14 HEAD baseline **114.80 KB**, measured with the same level-9 all-JS rule): total **112.49 KB**, a **2.31 KB** reduction, player JS **108.33 KB**, entry **95.94 KB**, debug **4.16 KB**. The total is 2.49 KB above the lead soft target and below the 150 KB hard limit.
   - Further target gap: moving rarely used screens behind `import()` would shrink the entry but is not expected to reduce total gzip. Palette colors and exact player text remain required data; the largest remaining candidates are app orchestration and core rendering.
   - Added files: `src/core/levelTable.ts` and `src/app/debugTools.ts`.
+  - Added file (round 6): `src/app/qaHook.ts`, the Android QA hook `window.__gloopQa`. It is imported only when `import.meta.env.VITE_QA_HOOK === 'true'`, which `npm run android:debug` sets. The release build contains no `__gloopQa` string.
 
 ## 8. Save schema, versioning and migration
 - Key: `gloop-pop:save`. Value: JSON. Backup on corrupt: `gloop-pop:save:corrupt:<timestamp>`.

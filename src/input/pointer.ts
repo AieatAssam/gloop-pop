@@ -5,6 +5,7 @@ import type { GameState } from '../core/types';
 import type { BoardView, DragView, ReturnView } from '../render/boardView';
 import type { Layout } from '../render/layout';
 import { createHeldPiece, resetHeldPiece, updateHeldPiece, type HeldPieceState } from '../render/heldPiece';
+import { GHOST_ALPHA, traySlotRect } from '../render/boardView';
 
 export interface PointerInput { drag: DragView | undefined; returning: ReturnView | undefined; snapChanged: boolean; placementOrigin: { x: number; y: number } | undefined; pointerMove(x: number, y: number, pointerType: string, id?: number): void; pointerDown(x: number, y: number, pointerType: string, id?: number): void; pointerUp(x: number, y: number, pointerType: string, id?: number): void; advance(realDtMs: number, reduced: boolean): void; /** With an id, cancels only the drag that finger holds. */ cancel(id?: number): void }
 export interface PointerCanvasRect { left: number; top: number; width: number; height: number }
@@ -67,11 +68,13 @@ export function createPointerInput(view: BoardView, getLayout: () => Layout, get
       const def = PIECES[piece.defId]!; const target = fingerBoardOrigin(drag.x, drag.y, drag.pointerType, def.w, def.h, layout.cellSize);
       const c = layout.cellSize; const gx = layout.board.x + (layout.board.width - c * 8) / 2; const gy = layout.board.y + (layout.board.height - c * 8) / 2;
       const baseCol = Math.round((target.x - gx) / c); const baseRow = Math.round((target.y - gy) / c);
+      // spec-note: spotRow/spotCol is the same unsnapped release cell pointerReleaseCell gives (same origin, same rounding). The outline ghost for an invalid spot uses it, so the preview never disagrees with where a release would try to land.
+      drag.spotRow = baseRow; drag.spotCol = baseCol;
       const snap = nearestSnap(getState(), drag.slot, target.x, target.y, gx, gy, c, baseRow, baseCol);
       let magnetX = 0; let magnetY = 0;
       if (snap && !reduced) { magnetX = clamp((gx + snap.col * c - target.x) * 0.15, c * -0.12, c * 0.12); magnetY = clamp((gy + snap.row * c - target.y) * 0.15, c * -0.12, c * 0.12); }
       const valid = snap !== undefined;
-      if (drag.ghostValid !== valid) { drag.ghostTargetAlpha = valid ? 0.32 : 0; drag.ghostFadeLeft = valid ? 80 : 60; drag.ghostValid = valid; }
+      if (drag.ghostValid !== valid) { drag.ghostTargetAlpha = valid ? GHOST_ALPHA : 0; drag.ghostFadeLeft = valid ? 80 : 60; drag.ghostValid = valid; }
       const fadeLeft = drag.ghostFadeLeft ?? 0; const ghostAlpha = drag.ghostAlpha ?? 0;
       if (fadeLeft > 0) { const step = Math.min(fadeLeft, realDtMs); drag.ghostAlpha = ghostAlpha + ((drag.ghostTargetAlpha ?? 0) - ghostAlpha) * step / fadeLeft; drag.ghostFadeLeft = fadeLeft - step; }
       if (snap && (drag.row !== snap.row || drag.col !== snap.col)) {
@@ -90,7 +93,7 @@ export function createPointerInput(view: BoardView, getLayout: () => Layout, get
     if (!drag) return; const layout = getLayout(); const piece = getState().tray[drag.slot]; if (!piece) return;
     const def = PIECES[piece.defId]!; const c = layout.cellSize; const originX = drag.x - def.w * c / 2; const originY = drag.pointerType === 'touch' ? drag.y - def.h * c - c * 1.1 : drag.y - def.h * c / 2;
     resetHeldPiece(drag.held, originX, originY);
-    drag.row = undefined; drag.col = undefined; drag.ghostRow = undefined; drag.ghostCol = undefined;
+    drag.row = undefined; drag.col = undefined; drag.ghostRow = undefined; drag.ghostCol = undefined; drag.spotRow = undefined; drag.spotCol = undefined;
     drag.drawX = originX; drag.drawY = originY; drag.pickupScale = 0.6; drag.lift = 0; drag.grabSx = 1.12; drag.grabSy = 1 / 1.12; drag.ghostAlpha = 0; drag.ghostTargetAlpha = 0; drag.ghostFadeLeft = 0; drag.ghostValid = false; drag.ghostScale = 1;
   }
   function pointerOrigin(released: DragModel, width: number, height: number, cell: number): void { const origin = fingerBoardOrigin(released.x, released.y, released.pointerType, width, height, cell); placementOrigin = { x: released.drawX ?? origin.x, y: released.drawY ?? origin.y }; }
@@ -109,8 +112,5 @@ export function createPointerInput(view: BoardView, getLayout: () => Layout, get
     const rect = trayRect(released.slot, layout); const cell = Math.min(layout.trayCellSize, rect.width / 5.4, rect.height / 5.4); const targetX = rect.x + (rect.width - def.w * cell) / 2; const targetY = rect.y + (rect.height - def.h * cell) / 2;
     returning = { slot: released.slot, defId: piece.defId, flavour: piece.flavour, x: released.drawX ?? from.x, y: released.drawY ?? from.y, alpha: 1, scale: released.pickupScale ?? 1, lift: released.lift ?? 1, startX: released.drawX ?? from.x, startY: released.drawY ?? from.y, targetX, targetY, elapsed: 0, startScale: released.pickupScale ?? 1, endScale: cell / layout.cellSize, cell: layout.cellSize };
   }
-  function trayRect(index: number, layout: Layout): { x: number; y: number; width: number; height: number } {
-    if (layout.portrait) { const width = Math.min(122 * layout.height / 844, layout.tray.width / 3 - 4); const gap = 8; const total = width * 3 + gap * 2; return { x: layout.tray.x + (layout.tray.width - total) / 2 + index * (width + gap), y: layout.tray.y + 4, width, height: Math.max(80, layout.tray.height - 8) }; }
-    const width = layout.tray.width; const height = layout.tray.height / 3 - 8; return { x: layout.tray.x, y: layout.tray.y + index * (height + 12), width, height };
-  }
+  function trayRect(index: number, layout: Layout): { x: number; y: number; width: number; height: number } { return traySlotRect(index, layout); }
 }

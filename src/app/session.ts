@@ -13,7 +13,7 @@ export function runToResumeOnBoot(inProgress: GameState | null): GameState | nul
 export function dailyRunToResume(run: GameState | null, records: Readonly<Record<string, unknown>>, dayKey: string): GameState | null {
   if (run?.mode !== 'daily' || run.status !== 'playing') return null;
   const runDay = run.daily?.dayKey;
-  return !runDay || runDay === dayKey || (run.moves > 0 && !records[runDay]) ? run : null;
+  return runDay && (runDay === dayKey || (run.moves > 0 && !records[runDay])) ? run : null;
 }
 export function createSession(options: { state?: GameState | null; best?: number; mode?: ModeId; goals?: boolean; dailyKey?: string } = {}): Session {
   const seed = (id: ModeId): string => seedFor(id, options.dailyKey);

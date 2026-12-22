@@ -32,6 +32,8 @@ export function supportsVibration(): boolean {
 }
 export function vibrate(event: HapticEvent, enabled: boolean, patternOverride?: HapticPattern): void {
   if (!enabled || !supportsVibration()) return;
+  // spec-note: Browsers log an error and skip vibrate before any user gesture; skip it quietly instead (the native apps and later taps are unaffected).
+  if (!hasNativeHaptics() && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   const now = typeof performance === 'undefined' ? 0 : performance.now(); const priority = hapticPriority(event);
   if (event === 'snap' && !canFireSnap(now, lastHapticAt, lastSnapAt)) return;
   if (event !== 'snap' && !canFireHaptic(now, lastHapticAt, lastPriority, priority)) return;

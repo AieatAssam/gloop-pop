@@ -2,7 +2,7 @@
 // spec-note: Load remains on Classic because design §9.1 specifies that entry; Home is one menu action away.
 import { createCanvasSurface } from '../render/canvas';
 import { createBackground } from '../render/background';
-import { computeLayout, toastPoint, type Layout } from '../render/layout';
+import { computeLayout, toastSpot, type Layout } from '../render/layout';
 import { startRenderLoop } from '../render/loop';
 import { PALETTE } from '../render/palette';
 import { createBoardView, traySlotRect } from '../render/boardView';
@@ -13,9 +13,10 @@ import { createPointerInput, pointerDropPoint } from '../input/pointer';
 import { attachKeyboard, gameKeysBlocked } from '../input/keyboard';
 import { createSession, dailyRunToResume, runToResumeOnBoot } from './session';
 import { createGameUi } from '../ui/dom';
-import { createTopBar } from '../ui/topBar';
+import { createTopBar, setSpeakerState } from '../ui/topBar';
 import { S, formatNumber } from '../ui/strings';
-import { loadSave, saveNow, setSaveWritesDisabled } from '../platform/saveStore';
+import { SAVE_KEY, loadSave, saveNow, setSaveWritesDisabled } from '../platform/saveStore';
+import { remove } from '../platform/storage';
 import type { SaveV2 } from '../meta/saveSchema';
 import { recordAdventureRunStats, recordRun } from '../meta/stats';
 import { grantXp, rewardsForRun, totalXpForLevel, xpBar, xpToNext } from '../meta/progression';
@@ -23,7 +24,7 @@ import { summarizeRun } from '../meta/runSummary';
 import { createRouter } from './router';
 import { createHomeScreen, tickHomeCountdown } from '../ui/screens/home';
 import { createStatsScreen } from '../ui/screens/stats';
-import { createToasts } from '../ui/toasts';
+import { TOAST_BLOCKER_SELECTOR, createToasts } from '../ui/toasts';
 import { onSaveVisibility } from '../platform/visibility';
 import type { Action, GameEvent, GameState, ModeId } from '../core/types';
 import type { Frame } from '../render/loop';
@@ -47,7 +48,7 @@ import { androidPlayBackAction, isNativeRuntime, listenForAndroidBack, shareSite
 type AdventureBundle = typeof import('../ui/adventureBundle');
 type ShareCardData = Parameters<typeof import('../render/shareCard').renderShareCard>[0];
 import { buildChallengeText, flavourName, parseChallenge } from '../core/shareText';
-import { initAudioOnFirstInput, playGameEvents, startMusic, setAudioPaused, setSfxEnabled, setMusicEnabled, setMasterMuted, setEffectsVolume, setMusicVolume, sfx, music, onLand, onImpact, onBurst, onPopFirst, onClimax, audioDebugLine } from '../audio';
+import { audioEngineSnapshot, MUTE_KEY, initAudioOnFirstInput, playGameEvents, startMusic, setAudioPaused, setSfxEnabled, setMusicEnabled, setMasterMuted, setEffectsVolume, setMusicVolume, sfx, music, onLand, onImpact, onBurst, onPopFirst, onClimax, audioDebugLine } from '../audio';
 import { planMove } from '../audio/movePlan';
 import { shouldReduceMotion, devicePrefersReducedMotion, canStartSlowMo } from '../platform/motion';
 import { addComboTicks, hapticPattern, vibrate } from '../platform/haptics';
@@ -118,8 +119,9 @@ export async function bootApp(): Promise<void> {
   const initialScreen = debug && ['adventure-map', 'adventure-map-end', 'level-card'].includes(adventureDemo) ? 'adventure' : debug && ['missions', 'missions-done'].includes(adventureDemo) ? 'home' : 'play';
   const router = createRouter(initialScreen); const surface = createCanvasSurface(canvas); const background = createBackground(save.equipped.theme as keyof typeof PALETTE.theme); const view = createBoardView(); const director = createDirector(); director.motionFrom((cell) => view.bodyAt(cell));
   setColourBlindPatterns(save.settings.cbPatterns);
-  let backgroundTheme = save.equipped.theme; const ui = createGameUi(uiRoot); const toast = createToasts(uiRoot); const homeHost = document.createElement('div'); uiRoot.append(homeHost);
-  let paused = false; let pauseLayer: 'none' | 'menu' | 'confirmation' = 'none'; let resumePausedRun = (): void => undefined; let settingsFromPause: typeof session | undefined; let shownScore = 0; let shownStatus = ''; let runRecorded = false; let adventureRecorded = false; let adventureReward = { xp: 0, coins: 0, progress: 0, progressMax: 0 }; let adventureChapterRewards = { chapterDone: false, chapterAllStars: false, chapter: 1 }; let adventureStreakReset = false; let countedDailyThisRun = false; let comboLostAt = -1; let layout: Layout = computeLayout(window.innerWidth, window.innerHeight, {}, Boolean(session.state.goals || session.state.adventure)); let renderElapsed = 0; let gameOverAt = -1; let saveTimer = 0; let runEvents: GameEvent[] = []; let closeCall = false;
+  let backgroundTheme = save.equipped.theme; const ui = createGameUi(uiRoot); const toast = createToasts(uiRoot, () => uiRoot.querySelector(TOAST_BLOCKER_SELECTOR) !== null); const homeHost = document.createElement('div'); uiRoot.append(homeHost);
+  // spec-note: While the game is paused, the canvas keeps its last frame (the scrimmed board) instead of repainting the same frame 60 times a second. Cleared by resize, which wipes the canvas.
+  let pausedFrameDrawn = false; let paused = false; let pauseLayer: 'none' | 'menu' | 'confirmation' = 'none'; let resumePausedRun = (): void => undefined; let settingsFromPause: typeof session | undefined; let shownScore = 0; let shownStatus = ''; let runRecorded = false; let adventureRecorded = false; let adventureReward = { xp: 0, coins: 0, progress: 0, progressMax: 0 }; let adventureChapterRewards = { chapterDone: false, chapterAllStars: false, chapter: 1 }; let adventureStreakReset = false; let countedDailyThisRun = false; let comboLostAt = -1; let layout: Layout = computeLayout(window.innerWidth, window.innerHeight, {}, Boolean(session.state.goals || session.state.adventure)); let renderElapsed = 0; let gameOverAt = -1; let saveTimer = 0; let runEvents: GameEvent[] = []; let closeCall = false;
   let lastAdventureMoves = session.state.adventure?.movesLeft ?? -1; let adventureMovesChangedAt = -1;
   let tutorialActive = !debugLevelState && (beginTutorial || savedRun?.mode === 'tutorial' || (!save.tutorialDone && save.ui.seenTips.includes('tutorialStep4Pending'))); let tutorialStep = tutorialActive ? (session.state.mode === 'tutorial' ? Math.min(3, session.state.traysDealt) : 4) : 0; let tutorialTouched = false; let tutorialBubbleText = ''; let tutorialBubbleUntil = -1; let tutorialTipForGameOver = false;
   let candyFlameUntil = -1; let candyFlameFlavour = 1; let discoveryCoins = 0;
@@ -143,10 +145,11 @@ export async function bootApp(): Promise<void> {
   let activeChallenge = parseChallenge(window.location.search); let challengeBeaten = false;
   if (activeChallenge) { const clean = new URL(window.location.href); clean.searchParams.delete('beat'); clean.searchParams.delete('f'); history.replaceState(history.state, '', clean); }
   const requestedSkin = query.get('skin'); if (demoFaces && requestedSkin && skinMap[requestedSkin]) setEquippedCosmetics({ theme: save.equipped.theme as keyof typeof PALETTE.theme, skin: skinMap[requestedSkin], popEffect: save.equipped.pop as PopEffectId });
-  const topBar = createTopBar(() => goHome(), () => showPause(), () => { initAudioOnFirstInput(); save.settings.muted = !save.settings.muted; setMasterMuted(save.settings.muted); topBar.muteButton.setAttribute('aria-label', save.settings.muted ? S.unmute : S.mute); persist(true); }, () => start('daily'), skipTutorial); uiRoot.append(topBar.element);
+  const topBar = createTopBar(() => goHome(), () => showPause(), () => { initAudioOnFirstInput(); save.settings.muted = !save.settings.muted; setMasterMuted(save.settings.muted); topBar.muteButton.setAttribute('aria-label', save.settings.muted ? S.unmute : S.mute); syncSpeaker(); persist(true); }, () => start('daily'), skipTutorial); uiRoot.append(topBar.element);
+  const syncSpeaker = (): void => setSpeakerState(topBar.muteButton, !save.settings.muted && (save.settings.sfx || save.settings.music)); syncSpeaker();
   const live = document.createElement('div'); live.className = 'sr-only'; live.setAttribute('aria-live', 'polite'); live.setAttribute('aria-atomic', 'true'); uiRoot.append(live);
   const controlsHint = document.createElement('div'); controlsHint.className = 'controls-hint'; controlsHint.textContent = S.controlsHint; controlsHint.hidden = save.ui.runsFinished >= 3; uiRoot.append(controlsHint);
-  const tutorialBubble = createTutorialBubble(skipTutorial); if (tutorialActive) uiRoot.append(tutorialBubble.element);
+  const tutorialBubble = createTutorialBubble(); if (tutorialActive) uiRoot.append(tutorialBubble.element);
   let audioStarted = false; let activeDay = dayKeyFromMs(Date.now());
   let lastAudioInputAt = performance.now(); let audioComboLostAt: number | undefined; let lastMusicState: ReturnType<typeof musicState> | undefined; let musicGameRef = session.state; let fittingPieces = session.state.tray.filter((piece) => piece !== null && fitsAnywhere(session.state.board, piece.defId)).length;
   const enableAudio = (): void => { initAudioOnFirstInput(); if (!audioStarted && router.current === 'play') { startMusic(); audioStarted = true; } };
@@ -155,28 +158,32 @@ export async function bootApp(): Promise<void> {
   uiRoot.addEventListener('click', (event) => { const button = (event.target as Element | null)?.closest('button'); if (!button || button === topBar.muteButton) return; enableAudio(); if (button.getAttribute('role') === 'switch') { if (button.getAttribute('aria-checked') === 'true') sfx.toggleOn(); return; } sfx.uiTap(); });
   window.addEventListener('pointerdown', () => { lastAudioInputAt = performance.now(); enableAudio(); });
   const pointer = createPointerInput(view, () => layout, () => session.state, (slot, row, col) => apply({ type: 'place', slot: slot as 0 | 1 | 2, row, col }));
+  const clientPoint = (x: number, y: number): { x: number; y: number } => { const rect = canvas.getBoundingClientRect(); return { x: rect.left + x * rect.width / layout.width, y: rect.top + y * rect.height / layout.height }; };
+  // Read-only view of the live run, shared by the debug URL API and the Android QA hook.
+  const snapshotState = () => {
+    const state = session.state; const adventure = state.adventure;
+    return { mode: state.mode, score: state.score, ...(adventure ? { movesLeft: adventure.movesLeft, goals: adventure.goals.map((goal) => ({ ...goal })), level: adventure.level } : state.goals ? { goals: structuredClone(state.goals) } : {}), status: state.status,
+      tray: state.tray.flatMap((piece, slot) => piece ? [{ slot, defId: piece.defId, cells: PIECES[piece.defId]!.cells.map(([row, col]) => [row, col]) }] : []), board: [...state.board] };
+  };
+  const trayPointFor = (slot: number): { x: number; y: number } => { const rect = traySlotRect(slot, layout); return clientPoint(rect.x + rect.width / 2, rect.y + rect.height / 2); };
+  const dropPointFor = (slot: number, row: number, col: number): { x: number; y: number } => {
+    const piece = session.state.tray[slot]; if (!piece || slot < 0 || slot > 2) return { x: 0, y: 0 };
+    return pointerDropPoint(row, col, PIECES[piece.defId]!.w, PIECES[piece.defId]!.h, layout, canvas.getBoundingClientRect());
+  };
   if (debug) {
     type DebugApi = {
       screen(): string;
-      state(): { mode: string; score: number; movesLeft?: number; goals?: unknown; status: string; tray: { slot: number; defId: number; cells: number[][] }[]; board: number[]; level?: number };
+      state(): ReturnType<typeof snapshotState>;
       trayPoint(slot: number): { x: number; y: number };
       dropPoint(slot: number, row: number, col: number): { x: number; y: number };
       botMove(): { slot: number; row: number; col: number } | null;
       audioTrace?: { t: number; kind: 'playSegment' | 'tone' | 'playCandyBar'; id: string; gainDb: number; bus: 'sfx' | 'music' }[];
     };
-    const clientPoint = (x: number, y: number): { x: number; y: number } => { const rect = canvas.getBoundingClientRect(); return { x: rect.left + x * rect.width / layout.width, y: rect.top + y * rect.height / layout.height }; };
     (window as Window & { __gloopDebug?: DebugApi }).__gloopDebug = {
       screen: () => router.current,
-      state: () => {
-        const state = session.state; const adventure = state.adventure;
-        return { mode: state.mode, score: state.score, ...(adventure ? { movesLeft: adventure.movesLeft, goals: adventure.goals.map((goal) => ({ ...goal })), level: adventure.level } : state.goals ? { goals: structuredClone(state.goals) } : {}), status: state.status,
-          tray: state.tray.flatMap((piece, slot) => piece ? [{ slot, defId: piece.defId, cells: PIECES[piece.defId]!.cells.map(([row, col]) => [row, col]) }] : []), board: [...state.board] };
-      },
-      trayPoint: (slot) => { const rect = traySlotRect(slot, layout); return clientPoint(rect.x + rect.width / 2, rect.y + rect.height / 2); },
-      dropPoint: (slot, row, col) => {
-        const piece = session.state.tray[slot]; if (!piece || slot < 0 || slot > 2) return { x: 0, y: 0 };
-        return pointerDropPoint(row, col, PIECES[piece.defId]!.w, PIECES[piece.defId]!.h, layout, canvas.getBoundingClientRect());
-      },
+      state: snapshotState,
+      trayPoint: trayPointFor,
+      dropPoint: dropPointFor,
       botMove: () => {
         const state = session.state; const rng = dbg?.createBotRng(`${state.seed}/gloop-debug-bot`); if (!rng) return null;
         if (state.mode === 'adventure' && chooseAdventureBot) { const move = chooseAdventureBot(state, rng); return move?.type === 'place' ? { slot: move.slot, row: move.row, col: move.col } : null; }
@@ -184,6 +191,31 @@ export async function bootApp(): Promise<void> {
       },
       ...(audioTrace ? { audioTrace } : {}),
     };
+  }
+  // QA hook: only in builds made with VITE_QA_HOOK=true (npm run android:debug). The release build folds this branch away.
+  if (import.meta.env.VITE_QA_HOOK === 'true') {
+    void Promise.all([import('./qaHook'), import('./debugTools')]).then(([hook, scenes]) => hook.installQaHook({
+      screen: () => router.current,
+      layout: () => layout,
+      stats: () => ({ director: director.counts(), toasts: toast.pending(), domNodes: document.getElementsByTagName('*').length, savedBytes: JSON.stringify(save).length }),
+      state: snapshotState,
+      trayPoint: trayPointFor,
+      dropPoint: dropPointFor,
+      toast: (message, accent) => toast.show(message, accent),
+      audio: () => ({ ...audioEngineSnapshot(), music: music.debugState(), saved: { muted: save.settings.muted, sfx: save.settings.sfx, music: save.settings.music, sfxVolume: save.settings.sfxVolume, musicVolume: save.settings.musicVolume } }),
+      freshInstall: () => { setSaveWritesDisabled(true); remove(SAVE_KEY); remove(MUTE_KEY); window.location.reload(); },
+      place: (slot, row, col) => { if (router.current === 'play' && !paused && session.state.status === 'playing') apply({ type: 'place', slot: slot as 0 | 1 | 2, row, col }); },
+      scene: async (query) => {
+        const params = new URLSearchParams(query);
+        const next = params.get('demo')?.startsWith('adventure')
+          ? scenes.debugAdventureState(newAdventureGame((await import('../ui/adventureBundle')).LEVELS[0]!, { bonusMoves: 0, boosters: { shuffle: 0, pop: 0 }, freeShuffle: false }).state, params)
+          : scenes.debugGameScene(session.state, params);
+        if (!next) return false;
+        session = createSession({ state: next, best: session.best }); runBest = session.best; runEvents = []; gameOverAt = -1; shownStatus = ''; updateCanvasAria();
+        resize();
+        return true;
+      },
+    }));
   }
   const boosterBar = createBoosterBar((id) => { if (id === 'shuffle') pointer.cancel(); apply({ type: 'booster', id }); }); uiRoot.append(boosterBar.element);
   boosterBar.update(session.state, layout);
@@ -195,16 +227,24 @@ export async function bootApp(): Promise<void> {
       if (session.state.status === 'playing') {
         const action = androidPlayBackAction(paused, pauseLayer === 'confirmation');
         if (action === 'pause' || action === 'closeConfirmation') showPause(); else resumePausedRun();
+      } else {
+        // spec-note: Back on a finished run or the rescue offer (no pause to open) takes the panel's own exit button: Map (adventure result), Home (game over) or No thanks (rescue). Before this, back did nothing and the panel could only be left by touch.
+        const exit = [...document.querySelectorAll<HTMLButtonElement>('.adventure-result-shade button, .gloop-overlay.is-visible button')].find((b) => ['Map', 'Home', 'No thanks'].includes(b.textContent.trim()));
+        exit?.click();
       }
       return false;
     }
     if (router.current !== 'home') { router.back(); return false; }
     return true;
   });
+  // spec-note: The HUD band layout depends on whether a goal strip and the Daily score rows are shown, so a change in either re-runs the layout.
+  const layoutKey = (): string => `${Boolean(session.state.goals || session.state.adventure)}|${session.state.mode === 'daily'}`;
+  let measuredWidth = -1; let measuredHeight = -1;
   const resize = (): void => {
+    pausedFrameDrawn = false; measuredWidth = window.innerWidth; measuredHeight = window.innerHeight;
     surface.resize(window.innerWidth, window.innerHeight);
     const { top: safeTop, bottom: safeBottom } = readSafeAreaInsets();
-    layout = computeLayout(surface.width, surface.height, { top: safeTop, bottom: safeBottom }, Boolean(session.state.goals || session.state.adventure)); background.resize(surface.width, surface.height, layout); const toastAt = toastPoint(layout); uiRoot.style.setProperty('--toast-play-top', `${toastAt.y}px`); uiRoot.style.setProperty('--toast-play-left', `${toastAt.x}px`);
+    layout = computeLayout(surface.width, surface.height, { top: safeTop, bottom: safeBottom }, Boolean(session.state.goals || session.state.adventure), session.state.mode === 'daily'); background.resize(surface.width, surface.height, layout);
     boosterBar.update(session.state, layout);
     topBar.element.style.left = `${layout.column.x}px`; topBar.element.style.width = `${layout.column.width}px`; topBar.element.style.top = `${layout.topBar.y}px`; topBar.element.style.height = `${layout.topBar.height}px`;
   };
@@ -214,6 +254,8 @@ export async function bootApp(): Promise<void> {
     const { width, height } = surface; resize(); if (surface.width === width && surface.height === height) return;
     pointer.cancel(); // A rotated iPad moves the board away from a held piece. The Adventure map lays itself out again.
   }, { passive: true });
+  // spec-note: A WebView can report a transient viewport (keyboard, system bars or immersive mode animating, e.g. innerHeight 510 at 320x568) and not send a resize event for the final size. The loop compares the viewport with the last one measured on every frame and re-measures on any change, and visualViewport resizes are listened to as well, so the layout recovers on the next frame.
+  window.visualViewport?.addEventListener('resize', resize, { passive: true });
   // spec-note: a finger on the board squeezes the gloop under it. It is only a toy: it never changes the board, the score or the save.
   const letGo = (id: number): boolean => { const cells = view.letGo(id); if (!cells) return false; sfx.squish({ cells, release: true }); vibrate('snap', save.settings.haptics); return true; };
   canvas.addEventListener('pointerdown', (event) => { lastAudioInputAt = performance.now(); enableAudio(); if (router.current !== 'play' || paused || session.state.status !== 'playing') return; const hadDrag = pointer.drag !== undefined; canvas.setPointerCapture(event.pointerId); if (!hadDrag && view.slotAt(event.offsetX, event.offsetY, layout, session.state) < 0) { const cells = view.press(event.pointerId, event.offsetX, event.offsetY, layout); if (cells) { sfx.squish({ cells }); vibrate('squish', save.settings.haptics); } return; } pointer.pointerDown(event.offsetX, event.offsetY, event.pointerType, event.pointerId); if (!hadDrag && pointer.drag) { sfx.pickUp(); vibrate('pick', save.settings.haptics); if (tutorialActive) { tutorialTouched = true; tutorialBubbleText = ''; tutorialBubble.setText(''); } } });
@@ -221,12 +263,17 @@ export async function bootApp(): Promise<void> {
   canvas.addEventListener('pointerup', (event) => { if (letGo(event.pointerId)) return; if (router.current !== 'play' || paused || session.state.status !== 'playing') return; const wasReturning = pointer.returning; pointer.pointerUp(event.offsetX, event.offsetY, event.pointerType, event.pointerId); if (pointer.returning && pointer.returning !== wasReturning) sfx.returnToTray(); });
   canvas.addEventListener('pointercancel', (event) => { view.letGo(event.pointerId); pointer.cancel(event.pointerId); });
   canvas.addEventListener('lostpointercapture', (event) => { view.letGo(event.pointerId); pointer.cancel(event.pointerId); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && router.current === 'play' && !paused && session.state.status === 'playing') showPause(); });
+  // spec-note: Safety net for the finger that holds a piece. The piece is dropped back when that finger lifts anywhere, the page is hidden or the window loses focus, so a missed event can never leave a piece stuck in hand. The pointer input itself ignores every other finger.
+  window.addEventListener('pointerup', (event) => pointer.cancel(event.pointerId));
+  window.addEventListener('pointercancel', (event) => pointer.cancel(event.pointerId));
+  const dropAll = (): void => { if (pointer.drag !== undefined) pointer.cancel(); view.letGo(); };
+  window.addEventListener('blur', dropAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dropAll(); if (document.hidden && router.current === 'play' && !paused && session.state.status === 'playing') showPause(); });
   window.addEventListener('keydown', (event) => {
     lastAudioInputAt = performance.now(); enableAudio();
     if (gameKeysBlocked(event)) return;
     if (['1', '2', '3'].includes(event.key) && boardActive()) { sfx.pickUp(); vibrate('pick', save.settings.haptics); }
-    if (event.key.toLowerCase() === 'm') { save.settings.muted = !save.settings.muted; setMasterMuted(save.settings.muted); topBar.muteButton.setAttribute('aria-label', save.settings.muted ? S.unmute : S.mute); persist(true); }
+    if (event.key.toLowerCase() === 'm') { save.settings.muted = !save.settings.muted; setMasterMuted(save.settings.muted); topBar.muteButton.setAttribute('aria-label', save.settings.muted ? S.unmute : S.mute); syncSpeaker(); persist(true); }
     if (session.state.status === 'over' && router.current === 'play' && [' ', 'Enter', 'r', 'R'].includes(event.key)) {
       const focusedButton = event.target instanceof Element && Boolean(event.target.closest('.adventure-result-panel button'));
       if (session.state.adventure && [' ', 'Enter'].includes(event.key) && focusedButton) return;
@@ -239,19 +286,24 @@ export async function bootApp(): Promise<void> {
     }
   });
   onSaveVisibility(() => { window.clearTimeout(saveTimer); persist(true); });
-  router.subscribe((screen) => { pointer.cancel(); view.letGo(); if (screen !== 'play' && !(screen === 'dailyResult' && countedDailyThisRun)) toast.clear(); renderScreen(screen); }); renderScreen(initialScreen); if (debug && adventureDemo === 'level-card') void showAdventureCard(requestedLevel, true); if (debug && adventurePlayDemo) { gameOverAt = session.state.status === 'over' ? renderElapsed : -1; shownStatus = ''; } if (debug && session.state.adventure?.result) finishAdventure(); startDay(activeDay); persist(true);
+  // spec-note: Toasts queued while an Adventure card is open survive closing it (the card closes by replacing the 'adventure' route with itself), so they show after the panel closes as SG §11.8 says. Any other screen change still clears them.
+  let toastScreen = initialScreen; router.subscribe((screen) => { pointer.cancel(); view.letGo(); if (screen !== 'play' && screen !== toastScreen && !(screen === 'dailyResult' && countedDailyThisRun)) toast.clear(); toastScreen = screen; renderScreen(screen); }); renderScreen(initialScreen); if (debug && adventureDemo === 'level-card') void showAdventureCard(requestedLevel, true); if (debug && adventurePlayDemo) { gameOverAt = session.state.status === 'over' ? renderElapsed : -1; shownStatus = ''; } if (debug && session.state.adventure?.result) finishAdventure(); startDay(activeDay); persist(true);
   let currentFrame: Readonly<Frame> = { realDt: 0, worldDt: 0, boardDt: 0, realNow: 0, worldNow: 0, boardNow: 0 };
   const renderLoop = startRenderLoop((frame) => {
     currentFrame = frame;
+    if (window.innerWidth !== measuredWidth || window.innerHeight !== measuredHeight) resize();
     const elapsedMs = frame.realNow; const dtMs = frame.realDt;
     renderElapsed = elapsedMs;
     if (!firstFrameDrawn) { firstFrameDrawn = true; if (isNativeRuntime()) window.setTimeout(initAudioOnFirstInput, 60); }
+    // spec-note: The in-play toast is an overlay placed by toastSpot (layout.ts). It reserves no space, so nothing moves when it appears.
+    const spot = toastSpot(layout, session.state.mode === 'classic'); uiRoot.style.setProperty('--toast-play-top', `${spot.centreY}px`); uiRoot.style.setProperty('--toast-play-left', `${layout.column.x + layout.column.width / 2}px`);
     const reducedForFrame = shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion()); background.setReducedMotion(reducedForFrame);
     pointer.advance(frame.realDt, reducedForFrame);
     if (pointer.snapChanged) { sfx.snapTick(); vibrate('snap', save.settings.haptics); }
     if (demoThemes) background.setTheme(THEME_KEYS[Math.floor(frame.worldNow / 2400) % THEME_KEYS.length]!, frame.worldNow);
     else if (backgroundTheme !== save.equipped.theme) { backgroundTheme = save.equipped.theme; background.setTheme(backgroundTheme as keyof typeof PALETTE.theme, frame.worldNow); }
-    const ctx = surface.context; ctx.setTransform(surface.dpr, 0, 0, surface.dpr, 0, 0); ctx.save(); background.draw(ctx, frame.worldNow, layout, session.state.stage); ctx.restore(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    const frozenPause = paused && router.current === 'play'; const skipCanvasDraw = frozenPause && pausedFrameDrawn;
+    const ctx = surface.context; if (!skipCanvasDraw) { ctx.setTransform(surface.dpr, 0, 0, surface.dpr, 0, 0); ctx.save(); background.draw(ctx, frame.worldNow, layout, session.state.stage); ctx.restore(); } ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     const today = dayKeyFromMs(Date.now()); if (today !== activeDay) startDay(today); tickDailyCountdown(); const pill = session.state.adventure ? S.levelText(session.state.adventure.level) : save.daily.records[today] ? S.dailyPillDone : save.streak.current >= 2 && new Date().getUTCHours() >= 18 ? S.dailyKeepStreak(dayNumber(today), save.streak.current) : S.daily(dayNumber(today)); if (topBar.dailyPill.textContent !== pill) topBar.dailyPill.textContent = pill; (topBar.dailyPill as HTMLButtonElement).disabled = Boolean(session.state.adventure);
     // Design §23.9: the Daily is offered after the tutorial and the first Classic run, never before.
     const isPlay = router.current === 'play';
@@ -261,7 +313,7 @@ export async function bootApp(): Promise<void> {
     music.update(lastMusicState);
     const hideHint = !isPlay || save.ui.runsFinished >= 3; if (controlsHint.hidden !== hideHint) controlsHint.hidden = hideHint; topBar.element.style.display = isPlay ? 'flex' : 'none'; topBar.element.classList.toggle('is-tutorial', tutorialActive); topBar.dailyPill.hidden = tutorialActive || save.ui.runsFinished < 1; topBar.muteButton.hidden = tutorialActive; topBar.pauseButton.hidden = tutorialActive; topBar.tutorialSkip.style.display = tutorialActive ? 'block' : 'none';
     topBar.dailyPill.classList.toggle('is-at-risk', save.streak.current >= 2 && !save.daily.records[today] && new Date().getUTCHours() >= 18);
-    if (isPlay && !demoBg) {
+    if (isPlay && !demoBg && !skipCanvasDraw) {
       const reduced = reducedForFrame;
       const shake = director.shakeOffset(); const shakeScale = 1; const boardCentreX = layout.board.x + layout.board.width / 2; const boardCentreY = layout.board.y + layout.board.height / 2; ctx.save(); ctx.translate(shake.x * shakeScale, shake.y * shakeScale); ctx.translate(boardCentreX, boardCentreY); ctx.rotate(director.cameraRoll() * Math.PI / 180); ctx.translate(-boardCentreX, -boardCentreY);
       view.draw(ctx, layout, session.state, frame.worldNow, paused ? undefined : pointer.drag ?? keyboard.drag(), demoBoard ? 'board' : demoFaces ? 'faces' : '', gameOverAt, frame.boardNow, frame.realNow, pointer.returning, reduced, renderLoop.hitStopScale, frame.boardDt); const effectStart = performance.now(); director.draw(ctx, layout, frame.boardNow, frame.worldNow, frame.worldDt, reduced, frame.realNow, renderLoop.hitStopScale); effectFrameMs = performance.now() - effectStart; ctx.restore();
@@ -281,11 +333,12 @@ export async function bootApp(): Promise<void> {
     }
     updateTutorial(elapsedMs);
     updateOverlay();
-    }, (elapsed) => { surface.reportFrame(elapsed); if (autoplay && router.current === 'play' && !paused && session.state.status === 'rescueOffer') { if (rescueOfferAt < 0) rescueOfferAt = renderElapsed; if (renderElapsed - rescueOfferAt >= 600) { rescueOfferAt = -1; apply({ type: 'useRescue' }); } } else if (session.state.status !== 'rescueOffer') rescueOfferAt = -1; if (autoplay && router.current === 'play' && !paused && session.state.status === 'playing' && renderElapsed >= autoplayAt) { autoplayAt = renderElapsed + autoplayInterval; enableAudio(); const move = demoMega && session.state.moves === 0 ? { slot: 0 as const, row: 3, col: 3 } : botRng && dbg ? dbg.chooseBotMove(session.state, botRng) : undefined; if (move) apply({ type: 'place', slot: move.slot, row: move.row, col: move.col }); } });
+    pausedFrameDrawn = frozenPause;
+    }, (elapsed) => { if (surface.reportFrame(currentFrame?.realDt ?? elapsed)) pausedFrameDrawn = false; if (autoplay && router.current === 'play' && !paused && session.state.status === 'rescueOffer') { if (rescueOfferAt < 0) rescueOfferAt = renderElapsed; if (renderElapsed - rescueOfferAt >= 600) { rescueOfferAt = -1; apply({ type: 'useRescue' }); } } else if (session.state.status !== 'rescueOffer') rescueOfferAt = -1; if (autoplay && router.current === 'play' && !paused && session.state.status === 'playing' && renderElapsed >= autoplayAt) { autoplayAt = renderElapsed + autoplayInterval; enableAudio(); const move = demoMega && session.state.moves === 0 ? { slot: 0 as const, row: 3, col: 3 } : botRng && dbg ? dbg.chooseBotMove(session.state, botRng) : undefined; if (move) apply({ type: 'place', slot: move.slot, row: move.row, col: move.col }); } });
 
   function apply(action: Action): void {
     if (action.type === 'place') dbg?.clearAudioTrace();
-    const hadGoalStrip = Boolean(session.state.goals || session.state.adventure);
+    const hadLayoutKey = layoutKey();
     if (action.type === 'booster' && action.id === 'shuffle') pointer.cancel();
     if (action.type === 'place' && !shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion())) renderLoop.requestSlowMo(renderLoop.timeScale, 0, 0, 60);
     const filledBeforeResolve = action.type === 'place' ? session.state.board.filter((cell) => cell > 0).length + (PIECES[session.state.tray[action.slot]?.defId ?? -1]?.cells.length ?? 0) : 0;
@@ -295,7 +348,7 @@ export async function bootApp(): Promise<void> {
     boosterBar.update(session.state, layout);
     const crossings = events.filter((event) => event.type === 'targetReached'); if (crossings.length) { const last = crossings[crossings.length - 1]!; if (last.type === 'targetReached') { goalCrossingTarget = last.target; goalCrossingCoins = crossings.length * 5; goalCrossingAt = -1; goalCrossingWorldAt = -1; goalCrossingCuePlayed = false; } }
     if (events.some((event) => event.type === 'miniDone')) { miniDoneAt = renderElapsed; miniDoneWorldAt = currentFrame.worldNow; sfx.chime({ gainDb: -14 }); vibrate('goal', save.settings.haptics); }
-    if (hadGoalStrip !== Boolean(session.state.goals || session.state.adventure)) resize();
+    if (hadLayoutKey !== layoutKey()) resize();
     // spec-note: Keep the pill short; the full mini-goal text appears as a toast on the run's first move.
     if (action.type === 'place' && session.state.moves === 1 && session.state.goals) toast.show(S.miniToast(S.miniText(session.state.goals.mini.id, session.state.goals.mini.flavour)));
     const reduced = shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion());
@@ -328,7 +381,7 @@ export async function bootApp(): Promise<void> {
     const text = tutorialStep === 1 && elapsed < 300 ? '' : tutorialStep === 1 ? S.tutorialStep1 : tutorialStep === 2 ? S.tutorialStep2 : tutorialStep === 3 ? S.tutorialStep3 : activeChallenge ? S.tutorialChallenge(activeChallenge.score) : S.tutorialStep4;
     if (tutorialStep === 4 && session.state.moves >= 2) { tutorialBubbleText = ''; tutorialBubble.setText(''); if (session.state.moves >= 3) { tutorialActive = false; save.tutorialDone = true; save.ui.seenTips = save.ui.seenTips.filter((tip) => tip !== 'tutorialStep4Pending'); if (!save.ui.seenTips.includes('tutorialTipPending')) save.ui.seenTips.push('tutorialTipPending'); tutorialBubbleText = S.tutorialEnd; tutorialBubble.setText(tutorialBubbleText); tutorialBubbleUntil = elapsed + 2000; persist(true); } return; }
     if (tutorialBubbleText !== text) { tutorialBubbleText = text; tutorialBubble.setText(text); }
-    tutorialBubble.place(layout.tray.y, layout.tray.x + layout.tray.width / 2);
+    tutorialBubble.place(layout.tray.y, layout.tray.x + layout.tray.width / 2, layout.board.y, layout.board.y + layout.board.height);
   }
   function advanceTutorial(): void {
     const current = session.state;
@@ -356,7 +409,7 @@ export async function bootApp(): Promise<void> {
     if (fromMap) history.pushState(entry, ''); else history.replaceState(entry, '');
     const attempt = dropStaleAdventureAttempt(save, def).save.adventure.inProgress;
     const card = createLevelCard(def, { play: (selection, assist) => { if (adventureCardState()) router.replace('play'); void toAdventure(level, selection, assist); }, back: closeAdventureCard, bought: (name, nextSave) => { save = nextSave; toast.show(S.boosterBought(name), 'coin'); saveNow(save); sfx.coinTick({ count: 3 }); } }, { save, streak: save.adventure.winStreak, lossRun: save.adventure.levels[String(level)]?.lossRun ?? 0, pausedMoves: attempt?.adventure?.level === level ? attempt.adventure.movesLeft : undefined });
-    homeHost.querySelector('.adventure-modal-shade')?.remove(); if (fromMap) homeHost.append(card); else homeHost.replaceChildren(card);
+    homeHost.querySelector('.adventure-modal-shade')?.remove(); if (fromMap) { homeHost.append(card); const footer = homeHost.querySelector<HTMLElement>('.adventure-footer-bar'); if (footer) footer.style.visibility = 'hidden'; } else homeHost.replaceChildren(card);
     });
   }
   function adventureCardState(): { fromMap: boolean } | undefined { const state = history.state as { adventureCard?: boolean; fromMap?: boolean } | null; return state?.adventureCard ? { fromMap: state.fromMap === true } : undefined; }
@@ -507,7 +560,8 @@ export async function bootApp(): Promise<void> {
       if (streakUpdate.freezeUsed > 0) toast.show(S.freezeSaved(save.streak.current)); else if (streakUpdate.endedAt > 0) toast.show(S.streakEnded(streakUpdate.endedAt));
       if (streakMilestone(save.streak.current) && !shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion())) renderLoop.scheduleHitStop(currentFrame.boardNow, 70);
     }
-    if (completed.mode === 'daily') save.dailyInProgress = null; else save.inProgress = null; controlsHint.hidden = save.ui.runsFinished >= 3;
+    // spec-note: Finishing a run clears only its own saved slot. Finishing a Daily used to wipe the saved Classic run too (and starting an Adventure level did the same), so a Classic run could vanish when another mode ended.
+    if (completed.mode === 'daily') save.dailyInProgress = null; else if (!completed.adventure) save.inProgress = null; controlsHint.hidden = save.ui.runsFinished >= 3;
     if (save.ui.seenTips.includes('tutorialTipPending')) { save.ui.seenTips = save.ui.seenTips.filter((tip) => tip !== 'tutorialTipPending'); tutorialTipForGameOver = true; }
     const achievementResult = grantAchievements(save, { mode: completed.mode, score: completed.score, rescueUsed: completed.rescue.used, closeCall, rescuedLine: session.state.mode !== 'adventure' && rescueClearWithinThree(runEvents), events: runEvents, friendBeaten: challengeBeaten }); save = achievementResult.save;
     const lastLevel = reward.levels[reward.levels.length - 1]; runReward = { xp: reward.xp, coins: reward.coins, ...xpBar(save.profile), level: lastLevel };
@@ -557,7 +611,7 @@ export async function bootApp(): Promise<void> {
       setAudioPaused(false);
       const endedBy = runEvents.find((event) => event.type === 'gameOver'); const gameOverTitle = session.state.mode === 'daily' ? endedBy?.type === 'gameOver' && endedBy.reason === 'traysDone' ? S.allTraysPlaced : S.dailyRunDone(session.state.daily?.dayNumber ?? 1) : session.state.mode === 'zen' ? S.runFinished : S.noRoom;
       const missionsReady = save.missions.slots.filter((slot) => !slot.claimed && slot.progress >= (MISSIONS.find((mission) => mission.id === slot.id)?.target ?? Infinity)).length;
-      ui.showGameOver(() => restart(), () => { ui.hide(); router.open('home'); }, session.state.score, session.state.mode === 'zen' ? null : runBest, S.gameOverFallback(session.state.stats.biggestPop, session.state.linesCleared), runReward, summary, challengeMode ? challengeText : undefined, challengeMode ? classicImage : undefined, note, gameOverTitle, session.state.mode === 'daily' ? () => router.open('dailyResult') : undefined, { targetsHit: session.state.goals?.targetsHit ?? 0, miniDone: session.state.goals?.mini.done ?? false, missionsReady });
+      ui.showGameOver(() => restart(), () => { ui.hide(); router.replace('home'); }, session.state.score, session.state.mode === 'zen' ? null : runBest, S.gameOverFallback(session.state.stats.biggestPop, session.state.linesCleared), runReward, summary, challengeMode ? challengeText : undefined, challengeMode ? classicImage : undefined, note, gameOverTitle, session.state.mode === 'daily' ? () => router.open('dailyResult') : undefined, { targetsHit: session.state.goals?.targetsHit ?? 0, miniDone: session.state.goals?.mini.done ?? false, missionsReady });
     } else if (status === 'rescueOffer') ui.showRescue(() => apply({ type: 'useRescue' }), () => apply({ type: 'declineRescue' }));
     else if (!paused) ui.hide();
   }
@@ -590,7 +644,7 @@ export async function bootApp(): Promise<void> {
     else if (screen === 'stats') { paused = false; homeHost.append(createStatsScreen(save, () => router.back())); }
     else if (screen === 'collection') { paused = false; homeHost.append(createCollectionScreen(save, () => router.back(), (next) => { save = next; syncCosmetics(); backgroundTheme = ''; saveNow(save); })); }
     else if (screen === 'achievements') { paused = false; homeHost.append(createAchievementsScreen(save, () => router.back())); }
-    else if (screen === 'settings') { paused = false; homeHost.append(createSettingsScreen(save, { change: (key, value) => { save.settings[key] = value; if (key === 'sfx') setSfxEnabled(value); else if (key === 'music') setMusicEnabled(value); else if (key === 'cbPatterns') setColourBlindPatterns(value); saveNow(save); }, volume: (key, value, commit) => { save.settings[key] = value; if (key === 'sfxVolume') setEffectsVolume(value); else setMusicVolume(value); if (commit) { saveNow(save); if (key === 'sfxVolume') sfx.place({ cells: 1 }); } }, reduce: (value) => { save.settings.reducedMotion = value; saveNow(save); }, replay: () => {
+    else if (screen === 'settings') { paused = false; homeHost.append(createSettingsScreen(save, { change: (key, value) => { save.settings[key] = value; if (key === 'sfx') setSfxEnabled(value); else if (key === 'music') setMusicEnabled(value); else if (key === 'cbPatterns') setColourBlindPatterns(value); if (key === 'sfx' || key === 'music') syncSpeaker(); saveNow(save); }, volume: (key, value, commit) => { save.settings[key] = value; if (key === 'sfxVolume') setEffectsVolume(value); else setMusicVolume(value); if (commit) { saveNow(save); if (key === 'sfxVolume') sfx.place({ cells: 1 }); } }, reduce: (value) => { save.settings.reducedMotion = value; saveNow(save); }, replay: () => {
       // spec-note: The tutorial takes the Classic slot, so a real paused Classic run is banked first, as Restart does.
       save = switchEndlessRun(save, 'classic'); const run = save.inProgress;
       if (run?.mode === 'classic') { if (session.state.mode !== 'classic') { runBest = bestFor(save, 'classic'); session = createSession({ state: run, best: runBest, mode: 'classic' }); resetRun(); } bankRun(); }
@@ -639,9 +693,9 @@ function animateMissionCoins(from: DOMRect, to: DOMRect): void {
 }
 
 function animateCoinCount(oldValue: number, newValue: number): void {
-  const chip = document.querySelector<HTMLElement>('.home-header .coin-chip span'); if (!chip) return;
+  const label = document.querySelector<HTMLElement>('.home-header .coin-chip span'); if (!label) return;
   const started = performance.now(); const tick = (now: number): void => {
-    const progress = Math.min(1, (now - started) / 600); chip.textContent = S.coins(Math.round(oldValue + (newValue - oldValue) * progress));
+    const progress = Math.min(1, (now - started) / 600); label.textContent = S.coins(Math.round(oldValue + (newValue - oldValue) * progress));
     if (progress < 1) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);

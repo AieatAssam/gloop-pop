@@ -10,7 +10,7 @@ import { drawGloop, drawGloopTopper, drawPiece, setGaze } from './gloopRenderer'
 import { cubeIdleSquash, drawBoardCube, drawCubePreview } from './cubes';
 import { roundRectPath } from './silhouette';
 import { S } from '../ui/strings';
-import { landscapeScale, type Layout, type Rect } from './layout';
+import { landscapeScale, PORTRAIT_TRAY_GAP, PORTRAIT_TRAY_MARGIN, portraitTraySlotWidth, type Layout, type Rect } from './layout';
 import { easeOutBack, easeInBack, easeInQuad } from './easing';
 import { nearMissFacts, type NearMissFacts } from '../core/nearMiss';
 import { spring, type SpringState } from './fx/spring';
@@ -18,6 +18,7 @@ import { visiblePlacementCells } from './fx/placementLayer';
 import { createJellyBodies } from './jellyBodies';
 import { createSoftBody, type SoftBody } from './fx/softBody';
 import { getEquippedTheme } from './themes';
+import { drawOutlineGhost, previewPlan } from './dragGhost';
 import type { Gloop } from '../core/types';
 
 export interface SlotView { rect: Rect; piece: Piece | null; cell: number }
@@ -37,7 +38,7 @@ export interface BoardView {
   /** Lets go. Without an id every finger lets go. Returns the size of the released gloop, or 0. */
   letGo(id?: number): number;
 }
-export interface DragView { slot: number; x: number; y: number; pointerType: string; selected: boolean; row?: number; col?: number; ghostRow?: number; ghostCol?: number; drawX?: number; drawY?: number; tilt?: number; stretch?: number; stretchAngle?: number; shear?: number; pickupScale?: number; lift?: number; grabSx?: number; grabSy?: number; ghostAlpha?: number; ghostScale?: number; ghostTargetAlpha?: number; ghostFadeLeft?: number; ghostValid?: boolean; reducedMotion?: boolean }
+export interface DragView { slot: number; x: number; y: number; pointerType: string; selected: boolean; row?: number; col?: number; ghostRow?: number; ghostCol?: number; /** pointer drags: the unsnapped release cell (the same cell pointerUp resolves before snapping), kept even when invalid so the outline ghost can show it. */ spotRow?: number; spotCol?: number; drawX?: number; drawY?: number; tilt?: number; stretch?: number; stretchAngle?: number; shear?: number; pickupScale?: number; lift?: number; grabSx?: number; grabSy?: number; ghostAlpha?: number; ghostScale?: number; ghostTargetAlpha?: number; ghostFadeLeft?: number; ghostValid?: boolean; reducedMotion?: boolean }
 const DRAW_TWEEN = { entry: 250, trayStep: 60, trayDeal: 240, ghostFade: 60, waveStep: 12, waveLife: 250 } as const;
 export function placementTravelProgress(ageMs: number, reducedMotion: boolean): number { return reducedMotion ? 1 : Math.min(1, Math.max(0, ageMs / 60)); }
 
@@ -53,6 +54,7 @@ export function createBoardView(): BoardView {
   let lossNearMiss: NearMissFacts | undefined;
   const heldShadows = new Map<string, [HTMLCanvasElement, HTMLCanvasElement]>();
   let keyboardHeld: { slot: number; x: SpringState; y: SpringState } | undefined; let keyboardAt = -1; const dealing: (Piece | undefined)[] = [undefined, undefined, undefined]; let returnSlot = -1;
+  const ghostCells: number[] = [];
   let releasedGhost: { piece: Piece; preview: Preview; row: number; col: number; alpha: number; scale: number; at: number } | undefined;
   const happyUntil = new Map<number, number>(); const grinUntil = new Map<number, number>(); let allClearUntil = -1;
   const slotsFor = (layout: Layout, state: GameState): SlotView[] => {
@@ -122,8 +124,12 @@ export function createBoardView(): BoardView {
       if (drag) {
         const piece = state.tray[drag.slot]; if (piece) {
           const def = PIECES[piece.defId]!; const pc = c; const px = drag.pointerType === 'touch' ? drag.x - def.w * pc / 2 : drag.x - def.w * pc / 2; const py = drag.pointerType === 'touch' ? drag.y - def.h * pc - c * 1.1 : drag.y - def.h * pc / 2;
-          const cell = drag.pointerType === 'keyboard' && drag.row !== undefined && drag.col !== undefined ? { row: drag.row, col: drag.col } : this.cellAt(px, py, layout); const valid = !!cell && canPlace(state, drag.slot, cell.row, cell.col); const previewRow = drag.ghostRow ?? cell?.row; const previewCol = drag.ghostCol ?? cell?.col; const ghostValid = previewRow !== undefined && previewCol !== undefined && canPlace(state, drag.slot, previewRow, previewCol); const preview: Preview | null = ghostValid ? previewPlacement(state, drag.slot, previewRow, previewCol) : null;
-          if (preview && previewRow !== undefined && previewCol !== undefined) { const alpha = drag.ghostAlpha ?? (valid ? 0.32 : 0); if (alpha > 0.001) drawPreview(ctx, state, piece, preview, previewRow, previewCol, gx, gy, c, elapsed, alpha, drag.ghostScale ?? 1); if (!releasedGhost) releasedGhost = { piece, preview, row: previewRow, col: previewCol, alpha, scale: drag.ghostScale ?? 1, at: realNow }; else { releasedGhost.piece = piece; releasedGhost.preview = preview; releasedGhost.row = previewRow; releasedGhost.col = previewCol; releasedGhost.alpha = alpha; releasedGhost.scale = drag.ghostScale ?? 1; releasedGhost.at = realNow; } }
+          // spec-note: The preview uses the same snapped cell that pointer.ts resolves for a release (drag.row/col), so the held piece's colour and the landing ghost never disagree with where the piece lands. Raw floor-based cell lookup is kept only for the keyboard path, which sets drag.row/col itself.
+          const cell = drag.row !== undefined && drag.col !== undefined ? { row: drag.row, col: drag.col } : null; const valid = !!cell && canPlace(state, drag.slot, cell.row, cell.col); const previewRow = drag.ghostRow ?? cell?.row; const previewCol = drag.ghostCol ?? cell?.col; const ghostValid = previewRow !== undefined && previewCol !== undefined && canPlace(state, drag.slot, previewRow, previewCol); const preview: Preview | null = ghostValid ? previewPlacement(state, drag.slot, previewRow, previewCol) : null;
+          // SG §8.3/§8.4: an invalid spot shows an outline-only ghost on the cells under the piece. Keyboard uses its own cell; a pointer uses the unsnapped release cell (spotRow/spotCol).
+          const spotRow = drag.pointerType === 'keyboard' ? drag.row : drag.spotRow; const spotCol = drag.pointerType === 'keyboard' ? drag.col : drag.spotCol;
+          const plan = previewPlan(valid, spotRow, spotCol, def.cells, ghostCells);
+          if (preview && previewRow !== undefined && previewCol !== undefined) { const alpha = drag.ghostAlpha ?? (valid ? GHOST_ALPHA : 0); if (alpha > 0.001) drawPreview(ctx, state, piece, preview, previewRow, previewCol, gx, gy, c, elapsed, alpha, drag.ghostScale ?? 1); if (!releasedGhost) releasedGhost = { piece, preview, row: previewRow, col: previewCol, alpha, scale: drag.ghostScale ?? 1, at: realNow }; else { releasedGhost.piece = piece; releasedGhost.preview = preview; releasedGhost.row = previewRow; releasedGhost.col = previewCol; releasedGhost.alpha = alpha; releasedGhost.scale = drag.ghostScale ?? 1; releasedGhost.at = realNow; } }
           if (drag.pointerType === 'keyboard') { const targetX = gx + (drag.col ?? 0) * c; const targetY = gy + (drag.row ?? 0) * c; if (!keyboardHeld || keyboardHeld.slot !== drag.slot) keyboardHeld = { slot: drag.slot, x: { x: targetX, v: 0 }, y: { x: targetY, v: 0 } }; const dt = keyboardAt < 0 ? 0 : Math.max(0, Math.min(50, realNow - keyboardAt)) / 1000; keyboardAt = realNow; spring(keyboardHeld.x, targetX, 12, 0.8, dt); spring(keyboardHeld.y, targetY, 12, 0.8, dt); drawPiece(ctx, piece.flavour, def.cells, pc, keyboardHeld.x.x, keyboardHeld.y.x, elapsed, valid ? 'excited' : 'worried', valid ? 0.46 : 0.28); }
           else {
             const drawX = drag.drawX ?? px; const drawY = drag.drawY ?? py; const lift = drag.lift ?? 0;
@@ -133,9 +139,14 @@ export function createBoardView(): BoardView {
             held = (ctx) => {
             drawHeldShadow(ctx, heldShadows, piece.defId, def.cells, pc, drawX + pc * 0.03 * shadowLift, drawY + pc * (0.05 + 0.12 * shadowLift), shadowLift, def.w, def.h);
             ctx.save(); ctx.translate(anchorX, anchorY - pc * 0.08 * visualLift); ctx.rotate(drag.tilt ?? 0); ctx.scale(drag.pickupScale ?? 1, drag.pickupScale ?? 1);
-                        drawPiece(ctx, piece.flavour, def.cells, pc, drawX - anchorX, drawY - anchorY, elapsed, valid ? 'excited' : 'worried', 1, false, reducedMotion ? undefined : body); ctx.restore();
+            drawPiece(ctx, piece.flavour, def.cells, pc, drawX - anchorX, drawY - anchorY, elapsed, valid ? 'excited' : 'worried', 1, false, reducedMotion ? undefined : body); ctx.restore();
+            // The landing spot stays readable over the solid held piece: the piece's own light where it fits, a plain outline where it does not.
+            if (valid && preview && previewRow !== undefined && previewCol !== undefined) drawLandingOutline(ctx, piece, previewRow, previewCol, gx, gy, c, drag.ghostAlpha === undefined ? 1 : drag.ghostAlpha / GHOST_ALPHA);
+            else if (plan === 'outline') drawOutlineGhost(ctx, ghostCells, gx, gy, c, 1 - (drag.ghostAlpha ?? 0) / GHOST_ALPHA);
             };
           }
+          // A pointer's outline is drawn with the held piece, on top of it (see `held`).
+          if (plan === 'outline' && drag.pointerType === 'keyboard') drawOutlineGhost(ctx, ghostCells, gx, gy, c, 1);
         }
       }
       else if (releasedGhost) { const age = realNow - releasedGhost.at; if (age >= 60) releasedGhost = undefined; else drawPreview(ctx, state, releasedGhost.piece, releasedGhost.preview, releasedGhost.row, releasedGhost.col, gx, gy, c, elapsed, releasedGhost.alpha * (1 - age / 60), releasedGhost.scale); }
@@ -261,20 +272,30 @@ function drawHeldShadow(ctx: CanvasRenderingContext2D, cache: Map<string, [HTMLC
 }
 
 export function traySlotRect(index: number, layout: Layout): Rect {
-  if (layout.portrait) { const width = Math.min(122 * layout.height / 844, layout.tray.width / 3 - 4); const gap = 8; const total = width * 3 + gap * 2; const x = layout.tray.x + (layout.tray.width - total) / 2 + index * (width + gap); return { x, y: layout.tray.y + 4, width, height: Math.max(80, layout.tray.height - 8) }; }
+  if (layout.portrait) { const width = portraitTraySlotWidth(layout.tray.width); const gap = PORTRAIT_TRAY_GAP; const total = width * 3 + gap * 2; const x = layout.tray.x + (layout.tray.width - total) / 2 + index * (width + gap); return { x, y: layout.tray.y + PORTRAIT_TRAY_MARGIN, width, height: Math.max(80, layout.tray.height - PORTRAIT_TRAY_MARGIN * 2) }; }
   const width = layout.tray.width; const height = layout.tray.height / 3 - 8; return { x: layout.tray.x, y: layout.tray.y + index * (height + 12), width, height };
 }
 function hasFit(state: GameState, piece: Piece): boolean { return Array.from({ length: 64 }, (_, i) => canPlace(state, state.tray.indexOf(piece), Math.floor(i / 8), i % 8)).some(Boolean); }
+/** SG §8.4: the landing ghost fill alpha. Valid positions only; an invalid position draws no fill. */
+// spec-note: Raised from 0.32 to 0.45 so the landing cells read under the lifted piece, plus a thin outline in the piece's flavour.light (SG §8.4).
+export const GHOST_ALPHA = 0.45;
+// spec-note: The held piece is solid jelly and can cover its landing cells, which hides the ghost fill. The landing outline is drawn again on top of the held piece (flavour.light, at least 2 px) so the snapped target stays visible while a valid drag is held (SG §8.4).
+function drawLandingOutline(ctx: CanvasRenderingContext2D, piece: Piece, row: number, col: number, gx: number, gy: number, c: number, strength: number): void {
+  const def = PIECES[piece.defId]!; const inks = PALETTE.flavour[FLAVOUR_KEYS[piece.flavour - 1]!];
+  ctx.save(); ctx.translate(gx, gy); ctx.globalAlpha = 0.9 * Math.max(0, Math.min(1, strength)); ctx.strokeStyle = inks.light; ctx.lineWidth = Math.max(2, c * 0.05);
+  ctx.stroke(jellyPath(jellyShape(def.cells.map(([dr, dc]) => (row + dr) * 8 + col + dc)), c));
+  ctx.restore();
+}
 function drawPreview(ctx: CanvasRenderingContext2D, state: GameState, piece: Piece, preview: Preview, row: number, col: number, gx: number, gy: number, c: number, elapsed: number, alpha: number, scale: number): void {
-  const def = PIECES[piece.defId]!; const cx = gx + (col + def.w / 2) * c; const cy = gy + (row + def.h / 2) * c; const inks = PALETTE.flavour[FLAVOUR_KEYS[piece.flavour - 1]!]; const seen = Math.min(1, alpha / 0.32); const shape = jellyPath(jellyShape(def.cells.map(([dr, dc]) => (row + dr) * 8 + col + dc)), c);
+  const def = PIECES[piece.defId]!; const cx = gx + (col + def.w / 2) * c; const cy = gy + (row + def.h / 2) * c; const inks = PALETTE.flavour[FLAVOUR_KEYS[piece.flavour - 1]!]; const seen = Math.min(1, alpha / GHOST_ALPHA); const shape = jellyPath(jellyShape(def.cells.map(([dr, dc]) => (row + dr) * 8 + col + dc)), c);
   // Lines that will clear glow under the ghost.
   const pulse = 0.5 + 0.5 * Math.sin(elapsed / 150); ctx.save(); ctx.fillStyle = PALETTE.fx.lineGlow; ctx.globalAlpha = seen * (0.1 + 0.06 * pulse);
   for (const r of preview.rows) ctx.fill(roundRectPath(gx, gy + r * c, c * 8, c, c * 0.34)); for (const k of preview.cols) ctx.fill(roundRectPath(gx + k * c, gy, c, c * 8, c * 0.34)); ctx.restore();
-  ctx.save(); ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(gx - cx, gy - cy); ctx.fillStyle = inks.base; ctx.globalAlpha = alpha * 0.95; ctx.fill(shape, 'evenodd'); ctx.strokeStyle = inks.light; ctx.lineWidth = c * 0.05; ctx.globalAlpha = seen * 0.75; ctx.stroke(shape); ctx.restore();
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(gx - cx, gy - cy); ctx.fillStyle = inks.base; ctx.globalAlpha = alpha; ctx.fill(shape, 'evenodd'); ctx.strokeStyle = inks.light; ctx.lineWidth = c * 0.05; ctx.globalAlpha = seen * 0.75; ctx.stroke(shape); ctx.restore();
   const outline = (group: readonly number[]): void => { ctx.save(); ctx.translate(gx, gy); ctx.stroke(jellyPath(jellyShape([...group].sort((a, b) => a - b)), c)); ctx.restore(); };
   ctx.save(); ctx.lineJoin = 'round'; ctx.globalAlpha = seen * (0.55 + 0.45 * pulse); ctx.strokeStyle = PALETTE.fx.popPreview; ctx.lineWidth = c * (0.06 + 0.02 * pulse);
   const cleared = new Set<number>(); for (const r of preview.rows) for (let column = 0; column < 8; column += 1) cleared.add(r * 8 + column); for (const column of preview.cols) for (let rowIndex = 0; rowIndex < 8; rowIndex += 1) cleared.add(rowIndex * 8 + column);
-  for (const index of cleared) { const value = state.board[index]; if (value === 8 || value === 9) drawCubePreview(ctx, value, c, gx + (index % 8) * c, gy + Math.floor(index / 8) * c, Math.min(1, alpha / 0.32)); }
+  for (const index of cleared) { const value = state.board[index]; if (value === 8 || value === 9) drawCubePreview(ctx, value, c, gx + (index % 8) * c, gy + Math.floor(index / 8) * c, Math.min(1, alpha / GHOST_ALPHA)); }
   for (const group of preview.popping) {
     outline(group); let count = 0; let totalX = 0; let totalY = 0;
     for (const index of group) { const x = gx + (index % 8) * c; const y = gy + Math.floor(index / 8) * c; if (!cleared.has(index)) { count += 1; totalX += x + c / 2; totalY += y + c / 2; } }
