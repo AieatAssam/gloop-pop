@@ -587,6 +587,7 @@ export async function bootApp(): Promise<void> {
         const wrap = document.createElement('div'); wrap.className = 'adventure-modal-shade adventure-result-shade';
         void import('../ui/adventureBundle').catch(() => { shownStatus = ''; return undefined; }).then((bundle) => { if (!bundle) return; const { createLevelResultPanel } = bundle;
         if (router.current !== 'play' || session.state.status !== 'over' || !session.state.adventure?.result) return;
+        // spec-note: The result owns one history entry, which Map and Next level replace. Going back from there reaches the finished level's own entry, and renderScreen sends that Home, so back can't loop between the map and the result.
         history.pushState({ gloopScreen: 'play', adventureResult: true }, '');
         wrap.append(createLevelResultPanel(session.state, adventureReward, {
           next: () => { const nextLevel = session.state.adventure?.level ?? 120; if (nextLevel < 120) void showAdventureCard(nextLevel + 1, false); else router.open('adventure'); },

@@ -300,6 +300,16 @@ describe('progress is never lost or misreported', () => {
     expect(document.querySelector('.adventure-result-panel')?.textContent).not.toContain(S.nearPiece(S.shapeName('bar2')));
     click(S.map); await settle(); click(S.back); await vi.waitFor(() => expect(document.querySelector('.home-panel')).not.toBeNull());
   });
+  it.each(['map', 'next'])('never goes back to a finished level (%s)', async (way) => {
+    const attempt = level(1); attempt.adventure!.movesLeft = 1; attempt.board = Array.from({ length: 64 }, (_, index) => index ? 0 : 1); attempt.tray = [{ defId: 0, flavour: 5 }, { defId: 1, flavour: 2 }, null];
+    if (way === 'next') { attempt.adventure!.goals.forEach((goal) => { goal.progress = goal.target; }); attempt.board = Array.from({ length: 64 }, (_, index) => index > 0 && index < 8 ? 1 : 0); }
+    await boot((save) => { save.owned.modes.push('adventure'); save.adventure.inProgress = attempt; }); await openCard(1); await playCard(); press('1', ' '); crank(1000); await settle();
+    expect(document.querySelector('.adventure-result-panel')).not.toBeNull();
+    if (way === 'map') click(S.map); else { click(S.nextLevel); await settle(); document.querySelector<HTMLButtonElement>('.adventure-card-close')!.click(); }
+    await settle(); expect(document.querySelector('.adventure-scroll')).not.toBeNull();
+    for (let step = 0; step < 3 && !document.querySelector('.home-panel'); step += 1) { history.back(); await new Promise((done) => { window.addEventListener('popstate', done, { once: true }); }); await settle(); expect(document.querySelector('.adventure-result-panel')).toBeNull(); }
+    expect(document.querySelector('.home-panel')).not.toBeNull();
+  });
   it('leaves an untouched Daily for later, and skips the confirm in practice', async () => {
     await boot(); click(S.home); click(S.daily(58)); click(S.pause); click(S.giveUp); expect(document.querySelector('.home-panel')).not.toBeNull(); expect(saved().daily.records).toEqual({});
     click(S.daily(58)); press('1', ' '); click(S.pause); click(S.giveUp); click(S.giveUp); crank(600); expect(saved().daily.records[KEY1]).toBeDefined();
