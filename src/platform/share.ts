@@ -19,5 +19,7 @@ export async function shareImage(blob: Blob, filename: string): Promise<void> {
   if (chooseShareRoute(isNativeRuntime()) === 'native') { await nativeShareImage(blob, filename); return; }
   const file = new File([blob], filename, { type: 'image/png' });
   if (navigator.share && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
-  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; link.click(); URL.revokeObjectURL(link.href);
+  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; link.click();
+  // Safari starts the download a moment after the click, so the address must outlive it.
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }

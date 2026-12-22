@@ -3,7 +3,7 @@ import { PALETTE, type ThemeKey, type ThemeColours } from './palette';
 import { mix, withAlpha } from './colour';
 import { createCosmeticRng } from './cosmeticRng';
 import { easeInOutSine } from './easing';
-import { drawSceneLife, paintScene, type SceneFrame } from './scenery';
+import { drawSceneLife, drawStageGlow, paintScene, type SceneFrame } from './scenery';
 import type { Layout } from './layout';
 import { allowFlashStart } from './fx/flashLimiter';
 
@@ -42,8 +42,8 @@ function moonY(stage: number, layout: Layout, radius: number, frame: SceneFrame,
 
 export function createBackground(themeId: ThemeKey = 'midnight'): Background {
   let selectedId = themeId; let selected = PALETTE.theme[selectedId]; let themeChangedAt = -1000;
-  const cache = document.createElement('canvas'); let cacheContext = cache.getContext('2d'); let cacheWidth = 0; let cacheHeight = 0; let cachedBoard: Layout['board'] | undefined; let cachedStage = 1; let previous: HTMLCanvasElement | undefined; const land = document.createElement('canvas'); let hasLand = false; let landHeight = 1;
-  let moonStage = 1; let moonFrom = 0; let moonStarted = -1e6; const sprites = new Map<string, HTMLCanvasElement>();
+  const cache = document.createElement('canvas'); let cacheContext = cache.getContext('2d'); let cacheWidth = 0; let cacheHeight = 0; let cachedBoard: Layout['board'] | undefined; let previous: HTMLCanvasElement | undefined; const land = document.createElement('canvas'); let hasLand = false; let landHeight = 1;
+  let moonStage = 1; let stageBefore = 0; let moonFrom = 0; let moonStarted = -1e6; const sprites = new Map<string, HTMLCanvasElement>();
   let reactionAt = -1; let reactionKind: 'clear' | 'combo' | 'tier4' | 'big' | 'huge' | 'mega' | 'allClear' | 'gameOver' = 'clear'; let reactionColour: string = selected.horizon; let reducedMotion = false; let showAllClearFlash = false; let lastClearAt = -1; let stillAt = 0;
   const rebuildSprites = (): void => { sprites.clear(); for (const colour of [selected.bokehA, selected.bokehB, selected.bokehC]) sprites.set(colour, makeBokehSprite(colour)); for (const colour of sprinkleColours) sprites.set(`sprinkle:${colour}`, makeSprinkleSprite(colour)); };
   rebuildSprites();
@@ -54,23 +54,26 @@ export function createBackground(themeId: ThemeKey = 'midnight'): Background {
       selectedId = theme; selected = PALETTE.theme[theme]; themeChangedAt = elapsedMs; rebuildSprites(); cacheWidth = 0;
     },
     resize(width, height, layout) {
-      cacheWidth = Math.max(1, Math.ceil(width)); cacheHeight = Math.max(1, Math.ceil(height)); const scale = Math.min(2, Math.max(1, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
+      const scale = Math.min(2, Math.max(1, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
+      // Painting takes tens of milliseconds, so a new run on the same screen keeps the scene.
+      if (cacheContext && cacheWidth === Math.ceil(width) && cacheHeight === Math.ceil(height) && cache.width === Math.ceil(cacheWidth * scale) && sameRect(cachedBoard, layout.board)) return;
+      cacheWidth = Math.max(1, Math.ceil(width)); cacheHeight = Math.max(1, Math.ceil(height));
       cache.width = Math.ceil(cacheWidth * scale); cache.height = Math.ceil(cacheHeight * scale); cacheContext = cache.getContext('2d'); cachedBoard = { ...layout.board }; if (!cacheContext) return;
-      cacheContext.setTransform(scale, 0, 0, scale, 0, 0); const frame = sceneFrame(cacheWidth, cacheHeight, layout, selectedId); paintScene(cacheContext, selectedId, selected, frame, cachedStage, 'sky');
+      cacheContext.setTransform(scale, 0, 0, scale, 0, 0); const frame = sceneFrame(cacheWidth, cacheHeight, layout, selectedId); paintScene(cacheContext, selectedId, selected, frame, 'sky');
       hasLand = selectedId !== 'aquarium' && selectedId !== 'kitchen'; land.width = hasLand ? cache.width : 1; // On a phone only the sky above the board needs a layer of its own: lower down the land is part of the cache, so a frame copies fewer pixels.
       landHeight = layout.portrait ? Math.min(cacheHeight, Math.ceil(layout.board.y + layout.cellSize / 2)) : cacheHeight; land.height = hasLand ? Math.round(landHeight * scale) : 1;
-      if (hasLand && landHeight < cacheHeight) { cacheContext.save(); cacheContext.beginPath(); cacheContext.rect(0, landHeight, cacheWidth, cacheHeight - landHeight); cacheContext.clip(); paintScene(cacheContext, selectedId, selected, frame, cachedStage, 'land'); cacheContext.restore(); }
-      const front = hasLand ? land.getContext('2d') : null; if (front) { front.setTransform(scale, 0, 0, scale, 0, 0); paintScene(front, selectedId, selected, frame, cachedStage, 'land'); }
+      if (hasLand && landHeight < cacheHeight) { cacheContext.save(); cacheContext.beginPath(); cacheContext.rect(0, landHeight, cacheWidth, cacheHeight - landHeight); cacheContext.clip(); paintScene(cacheContext, selectedId, selected, frame, 'land'); cacheContext.restore(); }
+      const front = hasLand ? land.getContext('2d') : null; if (front) { front.setTransform(scale, 0, 0, scale, 0, 0); paintScene(front, selectedId, selected, frame, 'land'); }
     },
     draw(context, elapsedMs, layout, stage = 1) {
       const { width, height } = layout; const frame = sceneFrame(width, height, layout, selectedId); const radius = moonRadius(frame, selectedId); const nextStage = Math.max(1, Math.min(6, Math.floor(stage)));
       const climb = (at: number): number => { const t = easeInOutSine(Math.min(1, Math.max(0, (at - moonStarted) / 2400))); const goal = moonY(moonStage, layout, radius, frame, selectedId); return t >= 1 ? goal : moonFrom + (goal - moonFrom) * t; };
-      if (nextStage !== moonStage) { moonFrom = climb(elapsedMs); moonStage = nextStage; moonStarted = elapsedMs; }
-      if (nextStage !== cachedStage || !cacheContext || cacheWidth !== Math.ceil(width) || cacheHeight !== Math.ceil(height) || !sameRect(cachedBoard, layout.board)) { cachedStage = nextStage; this.resize(width, height, layout); }
+      if (nextStage !== moonStage) { moonFrom = climb(elapsedMs); stageBefore = moonStage - 1; moonStage = nextStage; moonStarted = elapsedMs; }
+      if (!cacheContext || cacheWidth !== Math.ceil(width) || cacheHeight !== Math.ceil(height) || !sameRect(cachedBoard, layout.board)) this.resize(width, height, layout);
       if (!reducedMotion) stillAt = elapsedMs; const fade = Math.min(1, Math.max(0, (elapsedMs - themeChangedAt) / 400)); const age = elapsedMs - reactionAt;
       // The old scene stays opaque underneath while the new one fades in, so the picture never dips to black.
       if (previous && fade < 1) context.drawImage(previous, 0, 0, width, height); else previous = undefined;
-      context.save(); context.globalAlpha = fade; context.drawImage(cache, 0, 0, width, height); context.restore();
+      context.save(); context.globalAlpha = fade; context.drawImage(cache, 0, 0, width, height); drawStageGlow(context, frame, selected, stageBefore + (moonStage - 1 - stageBefore) * Math.min(1, Math.max(0, (elapsedMs - moonStarted) / 2400))); context.restore();
       // Sky, light, land: hills, roofs and clouds pass in front of the sun or moon. While a theme fades in, everything shares the fade.
       const sparkle = !reducedMotion && showAllClearFlash && age >= 0 && age < 600 ? Math.sin(Math.PI * age / 600) : 0;
       if (fade >= 1) drawSceneLife(context, selectedId, selected, frame, stillAt, sparkle, 'sky');
@@ -94,9 +97,13 @@ export function createBackground(themeId: ThemeKey = 'midnight'): Background {
 
 /** A small still of a theme with its light, for the Collection. */
 export function paintThemePreview(ctx: CanvasRenderingContext2D, theme: ThemeKey, width: number, height: number): void {
-  const colours = PALETTE.theme[theme]; const frame: SceneFrame = { width, height, base: height * 0.78, u: 0.42, portrait: false, lightX: width * 0.84 };
-  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, width, height); ctx.clip(); paintScene(ctx, theme, colours, frame, 1, 'sky');
-  if (theme !== 'aquarium') drawMoon(ctx, frame, 0, height * 0.24, 10, colours, theme, new Map(), 1); paintScene(ctx, theme, colours, frame, 1, 'land'); ctx.restore();
+  const frame: SceneFrame = { width, height, base: height * 0.78, u: 0.42, portrait: false, lightX: width * 0.84 };
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, width, height); ctx.clip(); paintThemeScene(ctx, theme, frame, height * 0.24, 10); ctx.restore();
+}
+/** A whole scene in one go: sky, light, land. For stills, not for the frame loop. */
+export function paintThemeScene(ctx: CanvasRenderingContext2D, theme: ThemeKey, frame: SceneFrame, lightY: number, lightRadius: number): void {
+  const colours = PALETTE.theme[theme]; paintScene(ctx, theme, colours, frame, 'sky');
+  if (theme !== 'aquarium') drawMoon(ctx, frame, 0, lightY, lightRadius, colours, theme, new Map(), 1); paintScene(ctx, theme, colours, frame, 'land');
 }
 
 function moonRadius(frame: SceneFrame, theme: ThemeKey): number { return (frame.portrait ? 25 : 44) * frame.u * (theme === 'sunset' ? 1.25 : 1); }

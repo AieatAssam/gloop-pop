@@ -1,6 +1,7 @@
 // SG §5.4 and §11.3: exact rules plus miniature demos using the game gloop renderer.
 import { createBurstGloops } from '../../render/fx/burstGloops';
 import { drawBurstGloop, drawGloop, drawPiece } from '../../render/gloopRenderer';
+import { jellyPath, jellyShape } from '../../render/jellyPaint';
 import { PALETTE } from '../../render/palette';
 import { S } from '../strings';
 import { components } from '../../core/gloops';
@@ -47,8 +48,8 @@ function drawDemo(ctx: CanvasRenderingContext2D, demo: Demo, time: number): void
   if (!placed) {
     // The piece glides in from above the board, like a drag, and the target line glows.
     const p = Math.min(1, t / 800); const eased = 1 - (1 - p) ** 3; const startY = -C * 1.4; const targetY = Math.floor(demo.piece.cells[0]! / 8) * C;
-    ctx.save(); ctx.globalAlpha = 0.18 + 0.14 * Math.sin(time / 120); ctx.fillStyle = PALETTE.fx.lineGlow; ctx.fillRect(GX, GY + 3 * C, C * 8, C); ctx.restore();
-    if (demo.popping.length) { ctx.save(); ctx.globalAlpha = 0.5 + 0.5 * Math.sin(time / 90); ctx.strokeStyle = PALETTE.fx.popPreview; ctx.lineWidth = 5; for (const cell of demo.popping) { ctx.beginPath(); ctx.roundRect(GX + (cell % 8) * C + 3, GY + Math.floor(cell / 8) * C + 3, C - 6, C - 6, 14); ctx.stroke(); } ctx.restore(); }
+    ctx.save(); ctx.globalAlpha = 0.18 + 0.14 * Math.sin(time / 120); ctx.fillStyle = PALETTE.fx.lineGlow; ctx.beginPath(); ctx.roundRect(GX + 2, GY + 3 * C + 2, C * 8 - 4, C - 4, 16); ctx.fill(); ctx.restore();
+    if (demo.popping.length) { ctx.save(); ctx.globalAlpha = 0.5 + 0.5 * Math.sin(time / 90); ctx.strokeStyle = PALETTE.fx.popPreview; ctx.lineWidth = 5; const whole = components(board).find((gloop) => gloop.cells.includes(demo.popping[0]!)); if (whole) { ctx.translate(GX, GY); ctx.stroke(jellyPath(jellyShape(whole.cells), C)); } ctx.restore(); }
     const cells = demo.piece.cells.map((cell) => [0, (cell % 8) - (demo.piece.cells[0]! % 8)] as const);
     drawPiece(ctx, demo.piece.flavour, cells, C, GX + (demo.piece.cells[0]! % 8) * C, GY + startY + (targetY - startY) * eased, time, 'excited');
   }

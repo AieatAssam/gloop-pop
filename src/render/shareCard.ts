@@ -5,6 +5,7 @@ import { FLAVOUR_KEYS, PALETTE, type ThemeKey } from './palette';
 import { S, formatNumber } from '../ui/strings';
 import { withAlpha } from './colour';
 import { drawGloop } from './gloopRenderer';
+import { paintThemeScene } from './background';
 import { components, largestSquare } from '../core/gloops';
 import type { Flavour, Gloop } from '../core/types';
 import { shareSiteUrl } from '../platform/native';
@@ -16,7 +17,7 @@ const fmt = formatNumber;
 export function renderShareCard(data: ShareCardData): HTMLCanvasElement {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d'); if (!ctx) return canvas;
   const theme = PALETTE.theme[data.theme];
-  drawSky(ctx, theme);
+  drawSky(ctx, data.theme);
   drawLogo(ctx, 540, 160, 112);
   ctx.textAlign = 'center'; ctx.fillStyle = PALETTE.ui.textPrimary; ctx.font = '800 64px "Baloo 2", sans-serif'; ctx.fillText(data.title, 540, 250);
   if (data.date) { ctx.fillStyle = PALETTE.ui.textSecondary; ctx.font = '700 32px Nunito, sans-serif'; ctx.fillText(data.date, 540, 298); }
@@ -38,12 +39,10 @@ export function renderShareCard(data: ShareCardData): HTMLCanvasElement {
   return canvas;
 }
 
-function drawSky(ctx: CanvasRenderingContext2D, theme: (typeof PALETTE.theme)[ThemeKey]): void {
-  const sky = ctx.createLinearGradient(0, 0, 0, COUNTER_Y); sky.addColorStop(0, theme.skyTop); sky.addColorStop(1, theme.skyBottom); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
-  const horizon = ctx.createRadialGradient(540, 820, 0, 540, 820, 620); horizon.addColorStop(0, withAlpha(theme.horizon, 0.16)); horizon.addColorStop(1, withAlpha(theme.horizon, 0)); ctx.fillStyle = horizon; ctx.fillRect(0, 300, W, 760);
-  for (let i = 0; i < 40; i += 1) { const x = ((i * 197 + 83) % 1040) + 20; const y = ((i * 313 + 47) % 760) + 20; ctx.globalAlpha = 0.3 + (i % 4) * 0.12; ctx.fillStyle = theme.star; ctx.beginPath(); ctx.arc(x, y, i % 7 === 0 ? 3.5 : 2, 0, Math.PI * 2); ctx.fill(); }
-  ctx.globalAlpha = 1;
-  for (const [x, y, colour] of [[170, 300, theme.bokehA], [900, 240, theme.bokehB], [930, 720, theme.bokehC]] as const) { const glow = ctx.createRadialGradient(x, y, 0, x, y, 190); glow.addColorStop(0, withAlpha(colour, 0.22)); glow.addColorStop(1, withAlpha(colour, 0)); ctx.fillStyle = glow; ctx.fillRect(x - 190, y - 190, 380, 380); }
+// spec-note: SG §12 asks for a sky and soft lights. The card now shows the theme's own painted scene, as in the game, with a veil that keeps the words easy to read.
+function drawSky(ctx: CanvasRenderingContext2D, themeId: ThemeKey): void {
+  const theme = PALETTE.theme[themeId]; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, COUNTER_Y); ctx.clip(); paintThemeScene(ctx, themeId, { width: W, height: COUNTER_Y, base: COUNTER_Y, u: 2.4, portrait: false, lightX: 930 }, 330, 74);
+  const veil = ctx.createLinearGradient(0, 0, 0, COUNTER_Y); for (const [at, alpha] of [[0, 0.55], [0.22, 0.3], [0.5, 0.3], [0.8, 0.45], [1, 0.1]] as const) veil.addColorStop(at, withAlpha(theme.frameDark, alpha)); ctx.fillStyle = veil; ctx.fillRect(0, 0, W, COUNTER_Y); ctx.restore();
 }
 
 // SG §10 logo: each letter a flavour base, face.ink outline 0.1em, slight per-letter rotation.

@@ -39,9 +39,14 @@ function cloud(ctx: Ctx, x: number, y: number, w: number, h: number, body: strin
   for (let strand = 0; strand < 3; strand += 1) { const sx = (random() - 0.5) * w * 0.5; const sy = (random() - 0.5) * h * 0.9; const sw = w * (0.45 + random() * 0.4); for (let i = 0; i < 30; i += 1) { const t = i / 29 * 2 - 1; const body2 = Math.cos(t * Math.PI / 2) ** 0.8; const r = h * (0.16 + 0.42 * body2 * (0.6 + 0.4 * random())); const px = sx + t * sw * 0.5 + (random() - 0.5) * r; const py = sy - body2 * h * 0.16 * random(); ctx.save(); ctx.translate(px, py); ctx.scale(2.1, 0.62); const g = ctx.createRadialGradient(0, r * 0.4, 0, 0, 0, r); const top = 0.25 + 0.6 * body2 * random(); g.addColorStop(0, withAlpha(mix(body, lit, top), 0.2)); g.addColorStop(0.5, withAlpha(mix(body, lit, top * 0.8), 0.11)); g.addColorStop(1, withAlpha(body, 0)); ctx.fillStyle = g; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore(); } }
   ctx.restore();
 }
-function sky(ctx: Ctx, f: SceneFrame, c: ThemeColours, stage: number): void {
+function sky(ctx: Ctx, f: SceneFrame, c: ThemeColours): void {
   const reach = f.portrait ? f.base * 1.5 : f.base * 1.1; const g = ctx.createLinearGradient(0, 0, 0, reach); g.addColorStop(0, c.skyTop); g.addColorStop(0.45, mix(c.skyTop, c.skyBottom, 0.42)); g.addColorStop(1, c.skyBottom); ctx.fillStyle = g; ctx.fillRect(0, 0, f.width, f.height);
-  glow(ctx, f.width / 2, f.base, f.width * 0.95, c.horizon, 0.2 + (stage - 1) * 0.03, Math.min(0.5, 190 * f.u / f.width));
+  glow(ctx, f.width / 2, f.base, f.width * 0.95, c.horizon, 0.2, Math.min(0.5, 190 * f.u / f.width));
+}
+/** SG §7.3: the horizon grows brighter with every stage. Drawn over the finished scene as one soft sprite, so a stage change never repaints the scene in the middle of play. */
+export function drawStageGlow(ctx: Ctx, f: SceneFrame, c: ThemeColours, steps: number): void {
+  if (steps <= 0) return; const r = f.width * 0.95; const high = r * Math.min(0.5, 190 * f.u / f.width);
+  ctx.save(); ctx.globalAlpha *= steps * 0.03; ctx.drawImage(puff(c.horizon), f.width / 2 - r, f.base - high, r * 2, high * 2); ctx.restore();
 }
 /** In portrait the score floats on the sky. A star in the hole of a digit looks like dirt. */
 function behindScore(f: SceneFrame, x: number, y: number): boolean { return f.portrait && Math.abs(x - f.width / 2) < f.width * 0.24 && y > f.base * 0.36 && y < f.base * 0.68; }
@@ -192,8 +197,8 @@ function dawn(ctx: Ctx, f: SceneFrame, c: ThemeColours, layer: SceneLayer): void
 }
 
 const PAINTERS: Record<ThemeKey, (ctx: Ctx, f: SceneFrame, c: ThemeColours, layer: SceneLayer) => void> = { midnight, sunset, aquarium, observatory, kitchen, snowglobe, dawn };
-export function paintScene(ctx: Ctx, theme: ThemeKey, c: ThemeColours, frame: SceneFrame, stage: number, layer: SceneLayer): void {
-  ctx.save(); if (layer === 'sky') sky(ctx, frame, c, stage); PAINTERS[theme](ctx, frame, c, layer); ctx.restore(); if (layer === 'land') return;
+export function paintScene(ctx: Ctx, theme: ThemeKey, c: ThemeColours, frame: SceneFrame, layer: SceneLayer): void {
+  ctx.save(); if (layer === 'sky') sky(ctx, frame, c); PAINTERS[theme](ctx, frame, c, layer); ctx.restore(); if (layer === 'land') return;
   // A little grain stops the dark gradients from showing bands.
   const tile = document.createElement('canvas'); tile.width = 128; tile.height = 128; const grain = tile.getContext('2d'); if (!grain || typeof grain.createImageData !== 'function') return; const image = grain.createImageData(128, 128); const random = createCosmeticRng(7); for (let i = 0; i < image.data.length; i += 4) { const v = random() < 0.5 ? 0 : 255; image.data[i] = v; image.data[i + 1] = v; image.data[i + 2] = v; image.data[i + 3] = random() * 5; } grain.putImageData(image, 0, 0); const pattern = ctx.createPattern(tile, 'repeat'); if (pattern) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = pattern; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); }
 }

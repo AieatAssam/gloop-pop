@@ -6,14 +6,28 @@ import { createSoftBody, type SoftBody } from './softBody';
 import { easeInOutSine, easeInQuad } from '../easing';
 
 /** A cell stays joined this long after its burst starts, then comes off as a drop. */
-const CLING_MS = 34; export const BLOB_MS = 100; const FACE_MOVE_MS = 120; const INHALE = 2.6; const RECOIL = 3.4;
+const CLING_MS = 34; export const BLOB_MS = 100; const FACE_MOVE_MS = 120; const FACE_STAY_MS = 30; const INHALE = 2.6; const RECOIL = 3.4;
 export interface LeavingCell { cell: number; flavour: number; burstAt: number; line?: boolean }
 /** The flash of a completed line, on the real clock. */
 export interface BurstFlash { at: number; alpha: number }
 /** Age runs from 0 to 1; the drift is in cells. */
 export interface BurstBlob { cell: number; scale: number; age: number; driftX: number; driftY: number }
 export interface BurstFrame { left: readonly number[]; blobs: readonly BurstBlob[]; square: Gloop['largestSquare'] | undefined; faceCell: number; alpha: number }
-export interface BurstGloop { gloop: Gloop; body: SoftBody; burstAt: Map<number, number>; last: number; startedAt: number; endsAt: number; reduced: boolean; lineCells: number[]; flash: BurstFlash | undefined }
+export interface BurstGloop { gloop: Gloop; body: SoftBody; burstAt: Map<number, number>; last: number; startedAt: number; endsAt: number; faceStops: readonly FaceStop[]; reduced: boolean; lineCells: number[]; flash: BurstFlash | undefined }
+
+interface FaceStop { at: number; time: number; row: number; col: number; size: number }
+/** Where the face goes as its body is eaten: straight towards the cell that goes last, and no smaller than the jelly round that cell asks for. */
+export function planFace(home: Gloop['largestSquare'], burstAt: ReadonlyMap<number, number>, last: number): FaceStop[] {
+  const leaves = (square: { row: number; col: number; size: number }): number => { let first = Infinity; for (let r = 0; r < square.size; r += 1) for (let c = 0; c < square.size; c += 1) first = Math.min(first, square.row + r < 0 || square.col + c < 0 || square.col + c > 7 ? -Infinity : burstAt.get((square.row + r) * 8 + square.col + c) ?? -Infinity); return first; };
+  const end = { row: Math.floor(last / 8), col: last % 8, size: 1 }; const lastAt = burstAt.get(last)!; const stops: FaceStop[] = []; let square = { row: home.row, col: home.col, size: home.size };
+  while (square.size > 1 || square.row !== end.row || square.col !== end.col) {
+    const gone = leaves(square); let next = end; let nextGone = -Infinity;
+    for (let size = square.size; size > 1 && next.size === 1; size -= 1) for (let r = 0; r < size; r += 1) for (let c = 0; c < size; c += 1) { const option = { row: end.row - r, col: end.col - c, size }; const until = leaves(option); if (until >= gone + FACE_STAY_MS && until > nextGone) { next = option; nextGone = until; } }
+    // With no block left to sit on, the face draws in slowly instead of snapping small.
+    stops.push({ at: gone - FACE_MOVE_MS * 0.55, time: next.size > 1 ? FACE_MOVE_MS : Math.max(FACE_MOVE_MS, (lastAt - gone) * 0.8), ...next }); square = next;
+  }
+  return stops;
+}
 
 /** Splits the cells of one move into connected gloops of one flavour. */
 export function groupLeaving(cells: readonly LeavingCell[]): LeavingCell[][] {
@@ -35,10 +49,8 @@ export function burstFrame(item: BurstGloop, now: number): BurstFrame {
       const t = (age - CLING_MS) / (BLOB_MS - CLING_MS); const dx = cell % 8 + 0.5 - (item.body.col + item.body.width / 2); const dy = Math.floor(cell / 8) + 0.5 - (item.body.row + item.body.height / 2); const angle = Math.atan2(dy, dx) + ((cell * 37 % 11) / 11 - 0.5) * 1.1; const far = cell === item.last ? 0 : t * (0.26 + (cell * 53 % 7) / 7 * 0.22);
       blobs.push({ cell, scale: 0.92 * (1 - easeInQuad(t)), age: t, driftX: Math.cos(angle) * far, driftY: Math.sin(angle) * far });
     } }
-  // The face slides to the cell that goes last, before its own square is eaten.
-  const home = item.gloop.largestSquare; let leaveAt = Infinity; for (let r = 0; r < home.size; r += 1) for (let c = 0; c < home.size; c += 1) leaveAt = Math.min(leaveAt, item.burstAt.get((home.row + r) * 8 + home.col + c) ?? Infinity);
-  const endCell = { row: Math.floor(item.last / 8), col: item.last % 8, size: 1 }; const t = home.size === 1 && home.row === endCell.row && home.col === endCell.col ? 1 : easeInOutSine(Math.min(1, Math.max(0, (now - Math.max(item.startedAt, leaveAt - FACE_MOVE_MS * 0.55)) / FACE_MOVE_MS)));
-  const square = left.includes(item.last) ? { row: home.row + (endCell.row - home.row) * t, col: home.col + (endCell.col - home.col) * t, size: home.size + (1 - home.size) * t } : undefined;
+  let square: BurstFrame['square'];
+  if (left.includes(item.last)) { square = { ...item.gloop.largestSquare }; for (const stop of item.faceStops) { const t = easeInOutSine(Math.min(1, Math.max(0, (now - Math.max(item.startedAt, stop.at)) / stop.time))); if (t <= 0) break; square.row += (stop.row - square.row) * t; square.col += (stop.col - square.col) * t; square.size += (stop.size - square.size) * t; } }
   return { left, blobs, square, faceCell: item.last, alpha: 1 };
 }
 
@@ -51,7 +63,8 @@ export function createBurstGloops() {
         const indexes = group.map((item) => item.cell).sort((a, b) => a - b); let last = group[0]!; for (const item of group) if (item.burstAt > last.burstAt) last = item;
         const body = createSoftBody(indexes);
         if (!reduced) { const seen = new Set<SoftBody>(); for (const cell of indexes) { const before = motionAt?.(cell); if (before && !seen.has(before)) { seen.add(before); body.inherit(before); } } body.swell(body.col + body.width / 2, body.row + body.height / 2, INHALE, 1e6); }
-        items.push({ gloop: { flavour: group[0]!.flavour as Gloop['flavour'], cells: indexes, bfs: indexes, largestSquare: largestSquare(indexes) }, body, burstAt: new Map(group.map((item) => [item.cell, item.burstAt])), last: last.cell, startedAt: now, endsAt: last.burstAt + (reduced ? 0 : BLOB_MS), reduced, lineCells: group.filter((item) => item.line).map((item) => item.cell).sort((a, b) => a - b), flash });
+        const square = largestSquare(indexes); const burstAt = new Map(group.map((item) => [item.cell, item.burstAt]));
+        items.push({ gloop: { flavour: group[0]!.flavour as Gloop['flavour'], cells: indexes, bfs: indexes, largestSquare: square }, body, burstAt, last: last.cell, startedAt: now, faceStops: reduced ? [] : planFace(square, burstAt, last.cell), endsAt: last.burstAt + (reduced ? 0 : BLOB_MS), reduced, lineCells: group.filter((item) => item.line).map((item) => item.cell).sort((a, b) => a - b), flash });
       }
     },
     step(now: number): void {

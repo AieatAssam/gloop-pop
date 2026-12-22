@@ -67,7 +67,7 @@ body { color: var(--ui-text-primary); }
 .gloop-toast[data-accent="coin"] { border-color: var(--ui-coin); }.gloop-toast[data-accent="xp"] { border-color: var(--ui-xp-bottom); }.gloop-toast[data-accent="streak"] { border-color: var(--ui-streak); }.gloop-toast[data-accent="freeze"] { border-color: var(--ui-freeze); }
 .gloop-toast[data-accent="coin"]::before { background: var(--ui-coin); }.gloop-toast[data-accent="xp"]::before { background: var(--ui-xp-bottom); }.gloop-toast[data-accent="streak"]::before { background: var(--ui-streak); }.gloop-toast[data-accent="freeze"]::before { background: var(--ui-freeze); }
 .gloop-toast.is-exiting { animation: toast-out 160ms ease both; }
-/* Toasts sit in gap A during play. When a panel or a full screen is open they move to the bottom edge so they never cover a panel or screen title (SG §11.8). */
+/* Toasts sit between the Combo and Rescue row and the tray during play (toastPoint in layout.ts). When a panel or a full screen is open they move to the bottom edge so they never cover a panel or screen title (SG §11.8). */
 #ui:has(.gloop-overlay.is-visible) .gloop-toast, #ui:has(.screen-wrap) .gloop-toast, #ui:has(.adventure-result-shade) .gloop-toast, #ui:has(.adventure-modal-shade) .gloop-toast { top: auto; bottom: calc(var(--safe-area-bottom) + 16px); transform: translateX(-50%); }
 /* spec-note: The extra 72px keeps the fixed 40px toast clear of the result panel's last action and bottom edge. */
 #ui:has(.gloop-toast):has(.adventure-result-shade) .adventure-result-panel { padding-bottom: 72px; }

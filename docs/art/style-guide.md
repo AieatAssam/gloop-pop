@@ -60,28 +60,32 @@ Alpha: when a role needs a different alpha than its hex, multiply with `ctx.glob
 ### 5.1 Silhouette geometry (exact algorithm)
 For each gloop (connected same-flavour cells):
 1. Trace the boundary on the grid: collect unit edges between a gloop cell and a non-gloop cell (or the board edge). Chain them into closed loops (outer loop plus hole loops; gloops can surround empty cells). Merge collinear edges.
-2. Offset each loop inward by `g = 0.06c` (move every edge `g` towards the inside of the gloop). Convex vertices move diagonally inward; concave vertices move diagonally outward.
-3. Build a path through the offset vertices using `arcTo` with radius `0.28c` at convex vertices and `0.14c` at concave vertices (clamp the radius to half the shorter adjacent edge).
+2. Offset each loop inward by `g = 0.045c` (move every edge `g` towards the inside of the gloop). Convex vertices move diagonally inward; concave vertices move diagonally outward.
+3. Build a path through the offset vertices with rounded corners: radius `0.31c` at convex vertices and `0.15c` at concave vertices (clamp the radius to half the shorter adjacent edge).
 4. Fill with `'evenodd'` so holes stay empty.
 
 The same path builder is used for: the drop shadow, the body, the outline, the pop-preview outline (§8.4), tray pieces and the dragged piece.
 
-### 5.2 Layers, in draw order (static look)
-1. **Contact shadow:** the path filled with `light.shadow`, offset (0, +0.07c), blurred with `shadowBlur = 0.16c` (only allowed when drawing into a cache, §5.3).
-2. **Body base:** the path filled with a vertical linear gradient over the gloop's bounding box: 0.0 `flavour.light`, 0.38 `flavour.base`, 1.0 `flavour.dark`.
-3. **Inner glow (the "lit from inside" look):** clip to the path; radial gradient centred on the gloop's face centre, radius = 0.9 × max(bbox w, h) / 2: 0.0 `flavour.light` at alpha 0.55, 1.0 `flavour.light` at alpha 0.
-4. **Bottom inner shade:** clip to the path; draw the path stroked with width 0.18c in `flavour.dark` at alpha 0.5, offset (0, −0.06c), so the bottom edge reads as thick and the gloop reads as a volume.
-5. **Rim light:** clip to the path; stroke the path with width 0.06c in `theme.rim` at alpha 0.35, offset (+0.03c, −0.04c), only the part below the bbox centre line (clip with an extra rect). This is environment light bouncing off the counter.
-6. **Outline:** stroke the path, width 0.05c, `flavour.outline`, `lineJoin = 'round'`.
-7. **Speculars:** for every cell of the gloop that has no gloop cell above it (top-surface cells): a white ellipse at cell-local (0.32c, 0.26c), radii (0.15c, 0.085c), rotated −20°, `light.specularSoft`; and a dot at (0.56c, 0.2c), radius 0.045c, `light.specular` alpha 0.9. Bottom cells get nothing. This makes big gloops look like one jelly with a shiny top, not a stack of tiles.
-8. **Colour-blind pattern** (only when the setting is on, §5.4).
-9. **Topper** (§6.3) and **face** (§6.2) are drawn live every frame, not cached.
+### 5.2 The jelly material (static look)
+A gloop is one lump of wet, see-through gummy. Its surface is computed per pixel once per shape and flavour (`src/render/jellyTexture.ts`, 42 texture pixels per cell), from the distance `d` to the outline. Light enters at the top left and leaves low in the body.
+1. **Shadow:** the shape in `light.shadow`, blurred, plus a soft pool of the flavour's own colour on the tray, because light shines through a gummy. Cached only (§5.3).
+2. **Pillow:** the surface is steep at the rim and almost flat from 0.52c inwards. All shading below follows this curve, so it bends round corners.
+3. **Rim and shadow side:** towards `flavour.dark` in the outer 0.34c, strongest on the upper left. More jelly to cross means a deeper colour.
+4. **Core and lower slopes:** towards `flavour.light` with a little `flavour.glow`, low in the body and along the lower slopes, where the light comes out.
+5. **Window reflection:** a white band along the top edge, strongest on the left, thinning out, and ending in a separate small glint on the right. A faint white sheen lies over the upper slopes.
+6. **Cell seams:** a very faint darker line (about 8%) where cells meet inside the body, so the player can still count cells.
+7. **Air bubbles:** a few tiny ones, always in the same place for the same shape.
+8. **Outline:** the path stroked in `flavour.outline`, `lineJoin = 'round'`.
+9. **Colour-blind pattern** (only when the setting is on, §5.4).
+10. **Face** (§6.2) and **topper** (§6.3) are drawn live every frame and ride on the bent surface.
+
+A big gloop has one reflection and one core. It must never look like a stack of tiles.
 
 ### 5.3 Caching (R22)
-- Each gloop's layers 1–8 are rendered into an offscreen canvas sized to its bbox + 0.3c padding at the current DPR. Cache key: `flavour | theme | cbPatterns | dpr | c | sorted cell list`. Rebuild only when the gloop changes.
-- The whole static board (frame, sockets, all idle gloop bodies) is composited into one **board layer** canvas that is redrawn only when the board changes or the theme/size changes.
-- Animating gloops (squash, ripple, pop) are skipped in the board layer and drawn per frame from their gloop cache with transforms.
-- Tray pieces use the same renderer at tray scale; cache per tray slot.
+- Two caches per gloop: the lit skin (once per shape and flavour) and the finished resting body with its shadow (also per size and pattern setting).
+- A gloop at rest is drawn from the resting cache. A moving gloop is drawn from its skin in small tiles, 3 per cell edge, each placed by the soft body (§9.13.o).
+- **No clip paths and no fractional source rectangles in the per-frame path.** Safari on the iPhone draws both many times slower. The skin is already cut to its outline, and tile edges land on whole texture pixels.
+- Tray pieces and the held piece use the same painter.
 
 ### 5.4 Colour-blind patterns
 When "Colour-blind patterns" is on, each body gets a pattern clipped to its path, drawn in `mix(flavour.dark, face.ink, 0.25)` at alpha 0.45, in a cell-aligned repeat so merged gloops tile seamlessly:
@@ -105,6 +109,7 @@ Toppers (§6.3) and eye styles (§6.2) are always on, so flavours are distinguis
 ### 6.1 Face box
 - Find the largest k×k square fully inside the gloop (dynamic programming over the 8×8 grid), k capped at 4. Ties: the square whose centre is closest to the gloop's centroid; then the lowest top-left index.
 - Face box size `f = 0.78 × k × c`. Face centre = square centre, raised by 0.04f.
+- A one-cell-wide face is drawn 18% larger, because its eyes would be only 3 px wide on a phone.
 - When a gloop changes and its face box moves, the face slides to the new spot over 220 ms `easeOutCubic` and scales over the same time (it doesn't jump).
 
 ### 6.2 Default features (all relative to the face centre, in units of f)
@@ -124,7 +129,7 @@ Toppers (§6.3) and eye styles (§6.2) are always on, so flavours are distinguis
 | bubblegum | big round eyes radius 0.1 with a white star catchlight (sparkly) |
 
 ### 6.3 Toppers (flavour identity shapes, R12)
-Each gloop has one topper, drawn at the top silhouette edge directly above the face centre (find the topmost gloop cell in the face's centre column; anchor = top of its body, minus 0.02c). Size `t = 0.34c × (1 + 0.15 × (k − 1))`. Toppers sway: rotation `4° × sin(2π·time/2600 + phase)`, phase from the gloop id.
+Each gloop has one topper. All toppers are drawn after all bodies, so no neighbour covers one. If the cell above the anchor is taken, the topper is not drawn: a sliver of it looks like a crumb. It is drawn at the top silhouette edge directly above the face centre (find the topmost gloop cell in the face's centre column; anchor = top of its body, minus 0.02c). Size `t = 0.34c × (1 + 0.15 × (k − 1))`. Toppers sway: rotation `4° × sin(2π·time/2600 + phase)`, phase from the gloop id.
 
 | Flavour | Topper |
 |---|---|
@@ -144,6 +149,7 @@ Implemented as a parameter set per expression (eye shape, mouth shape, brows, ex
 
 | Expression | Eyes | Mouth | Extras | When (priority, highest first) |
 |---|---|---|---|---|
+| squished | squeezed shut "> <" | wavy, pressed line | — | while a finger dents this gloop (§9.13.o) |
 | dizzy | spirals, 1.5 turns, ink 0.03 | small wavy line | — | game over, all board gloops, until restart |
 | sad | ovals squashed to 60% height, outer corners droop | inverted arc | tear drop `face.tear` from one eye every 1400 ms | tray pieces that do not fit when stuck |
 | popping | squeezed shut "> <" (two chevrons) | wide open "D", fill `face.mouthInside`, tongue | — | the 120 ms before a cell is removed |
@@ -178,15 +184,15 @@ Drawn after the face, scaled by f. Toppers are always drawn too; accessories nev
 ## 7. Backgrounds with depth
 
 ### 7.1 Layers (back to front)
-1. **Sky:** vertical gradient `theme.skyTop` → `theme.skyBottom`; plus an elliptical horizon glow (`theme.horizon` at alpha 0.18, centre at 62% height, radii 0.9W × 0.25H).
-2. **Stars:** 60 dots (portrait) / 110 (desktop), radius 0.6–1.6 px, `theme.star`, positions from a fixed seed so they never jump. 20% twinkle: alpha `0.5 + 0.5 sin(…)` with periods 1.5–4 s. Top 55% of the screen only.
-3. **Moon:** circle radius 0.07W (portrait) / 46 px (desktop), `theme.moon`, with a soft halo (radial gradient, radius ×3, alpha 0.25 → 0). Position by stage (§7.3).
-4. **Shelf silhouettes:** two rows of sweet jars on shelves behind the board, `theme.silhouette`, top edges rimmed 1.5 px with `theme.silhouetteRim`. Jars: 7–9 per row, rounded rects with lids (widths 0.09–0.16W, heights 0.12–0.22W), generated from a fixed seed. Row 1 at 30% screen height, row 2 at 48%, row 2 slightly lighter (mix with sky 15%) for depth.
-5. **Bokeh:** 12 (portrait) / 18 (desktop) soft circles, radius 18–64 px, colours cycling `theme.bokehA/B/C`, alpha 0.08–0.18, drifting upward 4–10 px/s with a slow sine sway (amplitude 12 px). Pre-rendered as one radial-gradient sprite per colour; drawn with `drawImage` scaled.
-6. **Counter:** a band behind the bottom half of the board and the tray: `theme.counter` rounded top edge at the board's vertical centre, with a 2 px highlight line `theme.silhouetteRim` at alpha 0.5 and a faint blurred reflection of the board frame (board frame drawn flipped, alpha 0.08, 0.3c below the frame).
-7. **Foreground sprinkles:** 8 out-of-focus rounded sprinkles (capsules 3×10 px, blurred via a pre-rendered sprite), alpha 0.25, flavour base colours, drifting slowly near the screen edges, in front of the counter but never over the board.
+Each theme is a painted place with depth: far things take the colour of the sky, near things catch the theme's light. No flat silhouettes.
+1. **Sky:** gradient `theme.skyTop` → `theme.skyBottom`, a wide horizon glow (`theme.horizon`), clouds or haze, fine stars. No star behind the score, where it looks like dirt.
+2. **Light:** the moon, sun, planet or lamp (§14), with its halo. Position by stage (§7.3).
+3. **Land:** the theme's subject (§14). Hills, roofs and clouds pass in front of the light. In portrait it stands on the board's top edge; in landscape it stands low on the screen.
+4. **Ground:** the lower part of the screen is calm and dark, because the tray sits on it.
+5. **Life:** one or two slow moving things per theme (§14), then out-of-focus light (`theme.bokehA/B/C`) and a few blurred sprinkles near the edges.
+6. **Grain:** a very faint noise, so dark gradients show no bands.
 
-Layers 1, 2 (static part), 4 and 6 are cached into one background canvas at resize and theme change. Twinkle, moon halo, bokeh and sprinkles are drawn per frame.
+Sky, land, ground and grain are painted once per size and theme. Nothing may repaint them during play.
 
 ### 7.2 Board (a candy mould tray)
 - **Frame:** rounded rect, radius 0.55c, padding 0.18c around the grid. Fill: vertical gradient `theme.frameLight` → `theme.frame` (0 → 0.25) → `theme.frameDark` (1.0). 2 px inner highlight on the top edge (`light.specular` alpha 0.12). Drop shadow `light.shadowDeep`, offset (0, 0.15c), blur 0.5c (cached).
@@ -195,7 +201,7 @@ Layers 1, 2 (static part), 4 and 6 are cached into one background canvas at resi
 - No grid lines. The sockets are the grid.
 
 ### 7.3 Stage progression (visible progress inside a run)
-The moon rises one step per stage: x stays at 78% W; y = 26%, 21%, 16%, 12%, 9%, 7% of screen height for stages 1–6. Each step animates over 2400 ms `easeInOutSine`. At stage 6 the moon's halo gains a slow 6 s pulse. Stage changes also brighten `theme.horizon` alpha by +0.03 per stage (0.18 → 0.33).
+The moon rises one step per stage: x stays at 78% W; y = 26%, 21%, 16%, 12%, 9%, 7% of screen height for stages 1–6. Each step animates over 2400 ms `easeInOutSine`. At stage 6 the moon's halo gains a slow 6 s pulse. Stage changes also brighten the horizon glow by 0.03 per stage. This is one soft sprite over the finished scene, eased over the same 2400 ms.
 
 ### 7.4 Background reactions
 See §9.10.
@@ -229,7 +235,7 @@ While the snap target is valid:
 2. **Line preview:** every row/column that would clear: its cells (existing gloops and ghost cells) brighten with an additive `fx.lineGlow` overlay at alpha 0.28, pulsing 0.18–0.34 over 600 ms.
 3. **Pop preview:** every gloop that would pop (per design §3.5) gets a 0.07c `fx.popPreview` outline drawn 0.04c outside its silhouette, pulsing alpha 0.5–1.0 over 500 ms, and switches to the **excited** face. A small label "+{n}" in 16 px Baloo 2 appears at the gloop's face showing its extra popped cells count. This is how players discover the twist without reading.
 4. **Merge preview:** if the piece would join an existing same-flavour gloop (no clear), both get a 0.04c outline in `flavour.light` (alpha 0.7) and the existing gloop looks at the piece.
-While the target is invalid: no ghost for pointer drags (keyboard: outline-only ghost, §8.3); the held piece draws at alpha 0.75 with the worried face.
+While the target is invalid: no ghost for pointer drags (keyboard: outline-only ghost, §8.3); the held piece keeps full opacity and shows the worried face.
 
 ---
 
@@ -284,8 +290,9 @@ Timeline from the frame of placement (t = 0), after the 70 ms snap:
 2. **Sweep:** for each cleared line, a light bar (`light.sweep`, width 0.5c, soft edges via gradient) travels along the line starting at the placed piece's nearest cell, outward in both directions, at 1600 px/s (≈ 36 cells/s on phone → a full row in ~220 ms).
 3. (superseded by §9.13.f) **Cell pop:** when the sweep reaches a cell: scale 1 → 1.22 over 60 ms `easeOutQuad`, then 1.22 → 0 over 120 ms `easeInBack`, then emit its particles (§9.3).
 4. (superseded by §9.13.g) **Gloop pop ripple:** extra popped cells (set P) pop in BFS order from the cleared cells through the gloop: delay = (time the sweep popped the nearest cleared cell of that gloop) + 38 ms × BFS distance. Same cell pop animation. Each popped cell triggers a pop sound with rising pitch (§13.2). For gloops with s ≥ 15, the face is the **last** cell to pop and grows to 1.3× while yelling (popping face) first.
-5. (superseded by §9.13.g.7) **Pop text:** at the centroid of all removed cells, when the last cell has popped (or at 260 ms, whichever is first): §9.7.
-6. Gameplay is never blocked: the core state is already resolved at t = 0; the player can pick up the next piece during the animation. Cells being animated are drawn from the animation list, not the board layer.
+5. **Leaving as one body:** a gloop that pops stays a single jelly with one face. It loses cells in the order above; the rest closes up, and each lost cell is joined by a short thread, then flies outward as a stretched drop. Never show a grid of separate tiles. For s ≥ 8, the largest block of up to 3 × 3 that no line crosses goes last, and the face stays on it.
+6. (superseded by §9.13.g.7) **Pop text:** at the centroid of all removed cells, when the last cell has popped (or at 260 ms, whichever is first): §9.7.
+7. Gameplay is never blocked: the core state is already resolved at t = 0; the player can pick up the next piece during the animation. Cells being animated are drawn from the animation list, not the board layer.
 
 ### 9.5 Screen shake
 (superseded by §9.13.g.3 trauma shake and §9.13.e camera kick)
@@ -440,6 +447,7 @@ On pointerdown in a slot (frame 0):
 - **Reduced motion:** the ghost appears and disappears with alpha only (80 / 60 ms), no magnet tick or pull. The haptic follows the Vibration setting, not reduced motion.
 
 ### 9.13.e Placement (B clock unless noted; t = 0 at release, the core is already resolved)
+(items 4–7: the squash, column strips, settle and neighbour jiggle are superseded by the soft bodies of §9.13.o; the timing stays)
 1. **Travel** from P_d to the target over **60 ms** (S12: under 100 ms reads as instant). It replaces §9.2.1's 70 ms `easeOutQuad`.
    - **Anticipation**, 0–20 ms (S13): the piece moves 0.05c opposite to the travel direction (straight up if the travel distance is under 0.3c), with sy 1 → 1.06, sx = 1/sy.
    - **Slam**, 20–60 ms: the piece moves to the target with `easeInQuad`.
@@ -552,7 +560,7 @@ On pointerdown in a slot (frame 0):
    - (S9 example additions: +0.2 / +0.5. Ours are larger because τ² keeps small events small.) The combo bonus is in §9.13.h.
 4. **Camera kick on pops:** straight down. Big 0.06c and Huge 0.08c on the gloop's first burst. Mega and All Clear 0.12c on the face (or last) burst. Spring as §9.13.e. *(tuning)*
 5. **Impact flash for Mega and All Clear** (S17 impact frames, S8):
-   - One frame of the board area, drawn in the gloop's flavour `glow` (All Clear: `light.flash`) at alpha **0.25**. It fades to 0 over 80 ms on R, on the face/last burst frame.
+   - One frame of the board area, drawn in the gloop's flavour `glow` (All Clear: `light.flash`) at alpha **0.13**. It fades out over 160 ms on R, from the face/last burst frame. (0.25 over 80 ms read as one harsh frame.)
    - Never pure full-white (S5 restraint, §9.13.m).
    - The §9.10 sky flashes are capped at alpha 0.25.
 6. **Time dilation** (S7, S17): Mega Pop and All Clear keep **0.35×** but are now timed to the climax.
@@ -568,16 +576,17 @@ On pointerdown in a slot (frame 0):
      - **points:** "+6,242".
      - **coins line:** "+{n} coins", only for first-time bonuses.
    - **Stack sizes:**
-     - Item heights are 1.0 × their font size. Gaps are 0.08c.
+     - Items stack by their drawn height (0.86 × font size, after fitting). Gaps are 12 board units.
      - Fonts as §9.7, in board units (× c/68, then the desktop font scale). A label shrinks so that its **largest drawn width**, i.e. sprite width × c/68 × font scale × the 1.2 pop overshoot, ≤ 0.92 × grid width (8c). The fit scale is computed once per item at `add()`.
      - Mega Pop, All Clear and first-time labels are 72 px before fitting. Other first-time labels are 48 px.
    - **Stack position:**
-     - x = centroid x, clamped so the widest item keeps 0.2c from the grid's side edges.
+     - Start at the centroid. Then move to the nearby spot that covers the fewest gloops, counting the block that holds a popping giant's face. Distance counts against a spot, so the score stays close to its pop.
+     - x is clamped so the widest item keeps 0.2c from the grid's side edges.
      - Top y = (centroid y − H/2), clamped to [grid top + 2.0c, grid bottom − 1.0c − H]. If that range is empty, centre the stack on the grid. Clearing the bottom by 1.0c keeps it off the toast that sits on the board's bottom edge.
    - **Stack motion:**
      - It appears on the move's impact frame. Points pop in as §9.7, and the label follows 60 ms later.
      - The whole stack rises 0.6c *(tuning)* over its life: 900 ms, or 1200 ms for Mega, All Clear and first-time.
-     - A new stack makes the old one fade over 120 ms at once. Two stacks are never drawn at full alpha together.
+     - The old stack fades out over the 120 ms before the new one appears, so two stacks never overlap. A fade that has begun is never put off, however fast the player moves.
 
 ### 9.13.h Combo escalation (tier as §9.6)
 | Tier | Hitstop × (S1: multi-hit sequences get *shorter* freezes) | Trauma bonus (lines add) | Particle count × | Kick × | Haptic extra |
@@ -692,6 +701,18 @@ On pointerdown in a slot (frame 0):
   - Line flashes are limited to the cleared cells, with alpha by line count as in §9.13.f.3.
 - **Camera:** |kick + shake| ≤ 0.45c, roll ≤ 1.5° (× 0.7 on desktop).
 
+### 9.13.o Soft bodies and squeezing
+The player should want to reach through the screen and squeeze the gloops. Every gloop on the board, in the tray and in the hand is one soft body (`src/render/fx/softBody.ts`).
+1. **Body:** a lattice of springs, 2 nodes per cell edge. It keeps its volume: squash it one way and it bulges the other way. Its foot grips the tray and its top swings free. Damping is low, so it wobbles several times.
+2. **Wobble speed:** 5.6 / cells^0.17 per second. Small gloops quiver, big ones roll.
+3. **Landing:** the top keeps falling and the sides bulge. The shock travels through a merged gloop as one body, and outwards through the tray to the others.
+4. **Neighbours:** touching gloops push each other. They never slide over one another.
+5. **Squeeze:** a finger on a gloop makes a dent, shaded in the middle and bright on its lower lip. The body swells around it and leans on its neighbours. Pulling stretches it, and it resists more the further it goes. On release it springs back. The gloop wears the squished face (§6.5). Several fingers may squeeze several gloops. Squeezing changes nothing in the game and never blocks a move.
+6. **Carrying:** the held piece bends with the hand's acceleration. It is always drawn at full opacity; the worried face alone shows a spot that does not fit.
+7. **Feedback:** a wet `squish` on press, softer on release, lower for bigger gloops. Haptic `squish` on press, `snap` on release.
+8. **Rest:** idle gloops breathe and now and then shiver. A body at rest costs no simulation.
+9. **Reduced motion:** no wobble, shiver or tearing. Popped gloops fade.
+
 ### 9.13.n Test checklist (unit tests, colocated)
 1. `hitStopMs(n, tier, comboTier)` gives:
    - (8, lines, 0) = 50, (16, lines, 0) = 66, (32, lines, 0) = 80, (40, lines, 0) = 80
@@ -789,7 +810,7 @@ Under the board (portrait) or in the left panel (desktop). Text "Combo 4 ×2.5" 
 Radius 18 px, `ui.panelSolid`, 2 px border `ui.panelBorder`, padding 16 px. Mode cards have a 56 px illustration on the left: a gloop of the mode's signature flavour (Classic cherry, Daily = Flavour of the Day, Zen blueberry with sleep face, Expert grape with crown), drawn with the canvas gloop renderer into a small canvas. Locked cards: illustration greyed (draw at alpha 0.4), lock icon, text "Reach Level 8" (Zen "Reach Level 3", Adventure "Reach Level 2"; M14: the locked Adventure card showed its normal description). The unlock text replaces the description; it is never shown next to it.
 
 ### 11.8 Toasts
-Top-centre, below the top bar. Pill, height 40, padding 0 18 px, `ui.panelSolid`, border 2 px in the toast's accent (coin/xp/gold/streak/freeze colour), icon left. Enter: drop from −20 px + fade, 180 ms `easeOutBack`; stay 2400 ms; exit 160 ms. Queue, max 1 visible, 600 ms between. **Placement rule:** a toast must never cover a panel or screen title. While a modal panel (game over, rescue, pause, **the Adventure win and lose panels and the level start card**, M14) or a full screen (Home, Collection, Daily result …) is open, toasts sit at the bottom centre instead (16 px above the bottom safe area), and a toast that is already showing moves there when a panel opens.
+During play on a phone: centred in the gap between the Combo and Rescue row and the tray, so it covers neither the score, the board nor Rescue. In landscape: centred on the board's bottom edge. Pill, height 40, padding 0 18 px, `ui.panelSolid`, border 2 px in the toast's accent (coin/xp/gold/streak/freeze colour), icon left. Enter: drop from −20 px + fade, 180 ms `easeOutBack`; stay 2400 ms; exit 160 ms. Queue, max 1 visible, 600 ms between. **Placement rule:** a toast must never cover a panel or screen title. While a modal panel (game over, rescue, pause, **the Adventure win and lose panels and the level start card**, M14) or a full screen (Home, Collection, Daily result …) is open, toasts sit at the bottom centre instead (16 px above the bottom safe area), and a toast that is already showing moves there when a panel opens.
 
 ### 11.9 Progress bars and toggles
 - XP bar: height 12 px, radius 6, track `ui.track`, fill gradient `ui.xpTop` → `ui.xpBottom`, 2 px gloss line at alpha 0.4 on top. Fills with 600 ms `easeOutCubic`; level-up: fills to the end, flashes white 120 ms, resets and continues.
@@ -828,7 +849,7 @@ Left: menu button. Centre: daily pill (height 36, radius 18, `ui.panelSolid`, te
 
 ## 12. Share card (1080 × 1350 PNG)
 Drawn by `src/render/shareCard.ts` into an offscreen canvas at scale 1 (no DPR).
-- Background: equipped theme sky gradient + 40 stars + a large blurred bokeh trio + counter band from y 1050.
+- Background: the equipped theme's painted scene (§7.1) with its light at the right, under a `theme.frameDark` veil that keeps the words readable, and the counter band from y 1060.
 - y 70: logo "Gloop Pop" 110 px (logo style §10), centred.
 - y 210: "Daily #12" Baloo 2 800 64 px `ui.textPrimary`; under it at y 270 the date "26 Oct 2026" Nunito 700 32 px `ui.textSecondary`.
 - y 330–530: the score: Baloo 2 800 180 px `ui.textPrimary` with 0.08em `face.ink` outline, centred.
@@ -1218,17 +1239,17 @@ All of these come from measurement only:
 ---
 
 ## 14. Themes
-Each theme is only a palette set (`theme.<id>` in palette.json) plus a **silhouette style** and a **particle of the air** (the "stars" layer). No other code differences.
+Each theme is a palette set (`theme.<id>` in palette.json) plus a **painted scene** (§7.1) and **what moves in it**. Everything else is shared.
 
-| id | Name | Silhouettes (layer 4) | Air layer (layer 2) | Moon |
+| id | Name | Scene | What moves | Light |
 |---|---|---|---|---|
-| midnight | Midnight Candy Shop | sweet jars with lids on 2 shelves | stars | moon |
-| sunset | Strawberry Sunset | rooftops and a café awning with scalloped edge | few stars, warm | low sun disc, no halo pulse |
-| aquarium | Mint Aquarium | kelp strands (sine-swaying capsules) and rocks | rising bubbles (rings) instead of stars | light shaft from the top (gradient trapezoid) |
-| observatory | Starlight Observatory | telescope dome and hills | 2× stars + slow shooting star every 9 s | big planet with ring |
-| kitchen | Cinnamon Kitchen | shelves with mixing bowls and rolling pins | floating flour dust (slow, large, faint) | hanging lamp (glow from the top) |
-| snowglobe | Snow Globe | pine trees and a tiny house with lit window | falling snow (60 flakes, sway) | full moon |
-| dawn | Golden Dawn | hills with candy-cane fence | fading stars + 3 drifting clouds | rising sun with rays (rotating 2°/s) |
+| midnight | Midnight Candy Shop | shelves of glass jars full of lit sweets, a sleeping town outside, a polished counter | a string of shop lights that breathe | moon |
+| sunset | Strawberry Sunset | headlands, a seaside town with lit windows, its reflection on the swell | glints along the sun's path | low sun |
+| aquarium | Mint Aquarium | rocks that fade into the water, corals | swaying sunbeams and kelp, bubbles, a passing shoal | light from above |
+| observatory | Starlight Observatory | a dome with light in its open slit, hills, the Milky Way | twinkling, a shooting star | big planet with a ring |
+| kitchen | Cinnamon Kitchen | hand-made wall tiles, a shelf of bowls and tools, a grained table | floating flour dust | hanging lamp |
+| snowglobe | Snow Globe | snowy pines in rows, a small house with a lit window | three depths of falling snow | full moon |
+| dawn | Golden Dawn | hills with a candy-cane fence, clouds | slow turning rays | rising sun |
 
 Theme switching: 400 ms crossfade of the background canvas; board and gloop caches rebuilt.
 

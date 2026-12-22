@@ -21,6 +21,15 @@ export interface Layout {
 /** Scale of the SG §15.2 landscape reference (560 px board); 1 in portrait. */
 export function landscapeScale(layout: Layout): number { return layout.portrait ? 1 : layout.board.width / 560; }
 
+/**
+ * Centre of a toast during play. On a phone it sits in the gap between the Combo and Rescue row and the tray.
+ * spec-note: it used to sit on the board's bottom edge, where it covered the Rescue row (SG §11.8).
+ */
+export function toastPoint(layout: Layout): { x: number; y: number } {
+  const x = layout.board.x + layout.board.width / 2; if (!layout.portrait) return { x, y: layout.board.y + layout.board.height };
+  const rowEnd = layout.combo.y + 46; return { x, y: rowEnd + Math.max(20, (layout.tray.y - rowEnd) / 2) };
+}
+
 export interface SafeInsets { top?: number; bottom?: number }
 
 export function computeLayout(width: number, height: number, safe: SafeInsets = {}, hasGoalStrip = false): Layout {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeLayout } from './layout';
+import { computeLayout, toastPoint } from './layout';
 
 describe('responsive layout', () => {
   it.each([[390, 844], [1280, 800], [360, 640], [768, 1024], [844, 390]])('fits %i×%i viewport', (width, height) => {
@@ -58,5 +58,13 @@ describe('responsive layout', () => {
       expect(r.y + r.height).toBeLessThanOrEqual(height + 0.5);
     }
     expect(layout.board.x + layout.board.width / 2).toBeCloseTo(width / 2, 0);
+  });
+});
+
+describe('toastPoint', () => {
+  it('stays below the Combo and Rescue row on every phone and off the bottom edge', () => {
+    for (const [width, height] of [[320, 568], [375, 667], [390, 844], [402, 874], [440, 956]] as const) for (const goals of [true, false]) {
+      const layout = computeLayout(width, height, {}, goals); const { x, y } = toastPoint(layout); expect(x).toBeCloseTo(width / 2); expect(y - 20).toBeGreaterThanOrEqual(layout.combo.y + 45); expect(y + 20).toBeLessThan(layout.tray.y + layout.tray.height * 0.4);
+    }
   });
 });

@@ -2,7 +2,7 @@
 // spec-note: Load remains on Classic because design §9.1 specifies that entry; Home is one menu action away.
 import { createCanvasSurface } from '../render/canvas';
 import { createBackground } from '../render/background';
-import { computeLayout, type Layout } from '../render/layout';
+import { computeLayout, toastPoint, type Layout } from '../render/layout';
 import { startRenderLoop } from '../render/loop';
 import { PALETTE } from '../render/palette';
 import { createBoardView, traySlotRect } from '../render/boardView';
@@ -150,8 +150,8 @@ export async function bootApp(): Promise<void> {
   let audioStarted = false; let activeDay = dayKeyFromMs(Date.now());
   let lastAudioInputAt = performance.now(); let audioComboLostAt: number | undefined; let lastMusicState: ReturnType<typeof musicState> | undefined; let musicGameRef = session.state; let fittingPieces = session.state.tray.filter((piece) => piece !== null && fitsAnywhere(session.state.board, piece.defId)).length;
   const enableAudio = (): void => { initAudioOnFirstInput(); if (!audioStarted && router.current === 'play') { startMusic(); audioStarted = true; } };
-  // spec-note: building the audio graph can take over half a second, which would freeze the first squeeze. The app builds it shortly after start, before a finger is likely to be down; it stays silent until the first touch. The website still waits for a touch, as browsers ask.
-  if (isNativeRuntime()) window.setTimeout(initAudioOnFirstInput, 700);
+  // spec-note: building the audio graph can take over half a second, which would freeze the first squeeze. The app builds it right after the first frame, while the player is still looking; it stays silent until the first touch. The website still waits for a touch, as browsers ask.
+  let firstFrameDrawn = false;
   uiRoot.addEventListener('click', (event) => { const button = (event.target as Element | null)?.closest('button'); if (!button || button === topBar.muteButton) return; enableAudio(); if (button.getAttribute('role') === 'switch') { if (button.getAttribute('aria-checked') === 'true') sfx.toggleOn(); return; } sfx.uiTap(); });
   window.addEventListener('pointerdown', () => { lastAudioInputAt = performance.now(); enableAudio(); });
   const pointer = createPointerInput(view, () => layout, () => session.state, (slot, row, col) => apply({ type: 'place', slot: slot as 0 | 1 | 2, row, col }));
@@ -204,7 +204,7 @@ export async function bootApp(): Promise<void> {
   const resize = (): void => {
     surface.resize(window.innerWidth, window.innerHeight);
     const { top: safeTop, bottom: safeBottom } = readSafeAreaInsets();
-    layout = computeLayout(surface.width, surface.height, { top: safeTop, bottom: safeBottom }, Boolean(session.state.goals || session.state.adventure)); background.resize(surface.width, surface.height, layout);
+    layout = computeLayout(surface.width, surface.height, { top: safeTop, bottom: safeBottom }, Boolean(session.state.goals || session.state.adventure)); background.resize(surface.width, surface.height, layout); const toastAt = toastPoint(layout); uiRoot.style.setProperty('--toast-play-top', `${toastAt.y}px`); uiRoot.style.setProperty('--toast-play-left', `${toastAt.x}px`);
     boosterBar.update(session.state, layout);
     topBar.element.style.left = `${layout.column.x}px`; topBar.element.style.width = `${layout.column.width}px`; topBar.element.style.top = `${layout.topBar.y}px`; topBar.element.style.height = `${layout.topBar.height}px`;
   };
@@ -245,7 +245,7 @@ export async function bootApp(): Promise<void> {
     currentFrame = frame;
     const elapsedMs = frame.realNow; const dtMs = frame.realDt;
     renderElapsed = elapsedMs;
-    uiRoot.style.setProperty('--toast-play-top', `${layout.board.y + layout.board.height}px`); uiRoot.style.setProperty('--toast-play-left', `${layout.board.x + layout.board.width / 2}px`);
+    if (!firstFrameDrawn) { firstFrameDrawn = true; if (isNativeRuntime()) window.setTimeout(initAudioOnFirstInput, 60); }
     const reducedForFrame = shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion()); background.setReducedMotion(reducedForFrame);
     pointer.advance(frame.realDt, reducedForFrame);
     if (pointer.snapChanged) { sfx.snapTick(); vibrate('snap', save.settings.haptics); }

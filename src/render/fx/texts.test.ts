@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { chooseStackLabel, labelFit, stackTop } from './texts';
+import { calmSpot, chooseStackLabel, labelFit, stackTop } from './texts';
 import { S } from '../../ui/strings';
 
 describe('SG §9.13.g label stack', () => {
+  it('stays on the pop when the board there is empty', () => {
+    const spot = calmSpot(new Array<number>(64).fill(0), 272, 272, 120, 60); expect(spot).toEqual({ x: 272, top: 242 });
+  });
+  it('moves off a crowded spot to empty cells nearby, inside the board', () => {
+    const board = new Array<number>(64).fill(0); for (let cell = 24; cell < 40; cell += 1) board[cell] = 1; const spot = calmSpot(board, 272, 272, 120, 60);
+    expect(spot.top + 60 <= 24 + 3 * 68 || spot.top - 24 >= 5 * 68).toBe(true); expect(spot.top).toBeGreaterThanOrEqual(2 * 68); expect(spot.top + 60).toBeLessThanOrEqual(7 * 68); expect(Math.abs(spot.top - 242)).toBeLessThan(140);
+  });
+  it('handles a stack as wide as the board', () => { expect(calmSpot([], 20, 272, 540, 60).x).toBe(272); });
   it('uses one first-time label in place of the event label', () => {
     expect(chooseStackLabel('Mega Pop', 'First Mega Pop!')).toBe('First Mega Pop!');
     expect(chooseStackLabel('Double', '')).toBe('Double');
