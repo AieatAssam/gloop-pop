@@ -5,6 +5,7 @@ import { createRaster } from './raster.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const defaultOutput = join(root, '..', 'public');
+const iosAssets = join(root, '..', 'ios/App/App/Assets.xcassets');
 
 export async function generateIcons(outputDirectory = defaultOutput) {
   const palette = JSON.parse(await readFile(join(root, '..', 'docs/art/palette.json'), 'utf8'));
@@ -14,6 +15,8 @@ export async function generateIcons(outputDirectory = defaultOutput) {
   for (const size of [192, 512]) await writePNG(join(outputDirectory, `icon-${size}.png`), renderAppIcon(size, colors, false));
   await writePNG(join(outputDirectory, 'icon-maskable-512.png'), renderAppIcon(512, colors, true));
   await writePNG(join(outputDirectory, 'apple-touch-icon.png'), renderAppIcon(180, colors, false));
+  await writePNG(join(iosAssets, 'AppIcon.appiconset/AppIcon-1024.png'), renderAppIcon(1024, colors, false, true));
+  for (const scale of [1, 2, 3]) await writePNG(join(iosAssets, `Splash.imageset/splash@${scale}x.png`), renderSplash(180 * scale, colors));
   await writePNG(join(outputDirectory, 'og.png'), renderOgImage(colors));
   await writeFile(join(outputDirectory, 'favicon.svg'), favicon(colors));
   await writeFile(join(outputDirectory, 'manifest.webmanifest'), `${JSON.stringify({
@@ -27,12 +30,18 @@ export async function generateIcons(outputDirectory = defaultOutput) {
   }, null, 2)}\n`);
 }
 
-function renderAppIcon(size, c, maskable) {
+function renderSplash(size, c) {
+  const image = createRaster(size, size);
+  drawGloop(image, size / 2, size * .56, size, size, c, 'cherry');
+  return image.encodePNG();
+}
+
+function renderAppIcon(size, c, maskable, opaque = false) {
   const image = createRaster(size, size); const safe = maskable ? size * .2 : size * .08;
   image.linearGradient(0, 0, size, size, [[0,c.sky],[1,c.skyLow]]);
   for (let i = 0; i < 18; i += 1) image.fillCircle((i * 73 + 25) % size, (i * 47 + 12) % size, size * .006 + 1, '#FFFFFF99');
   drawGloop(image, size / 2, size * .56, size - 2 * safe, size - 2 * safe, c, 'cherry');
-  return image.encodePNG();
+  return image.encodePNG(opaque);
 }
 
 function drawGloop(image, cx, cy, width, height, c, flavour = 'lemon') {

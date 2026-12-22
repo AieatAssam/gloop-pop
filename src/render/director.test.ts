@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { burstCallbackStart, comboEscalation, comboTier, createDirector, lineCueSchedule, waveStep } from './director';
+import type { BurstTier } from './director';
+import * as cubes from './cubes';
+import { PALETTE } from './palette';
 import { computeLayout } from './layout';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -66,10 +69,69 @@ describe('SG §13.10 reduced-motion audio callbacks', () => {
   });
 });
 
+const blankImage = (width: number, height: number): { data: Uint8ClampedArray } => ({ data: new Uint8ClampedArray(width * height * 4) });
+
 describe('SG §9.13.h combo escalation', () => {
   it('maps combo lengths to tier values and scales the specified effects', () => {
     expect([comboTier(2), comboTier(3), comboTier(5), comboTier(8), comboTier(12)]).toEqual([0, 1, 2, 3, 4]);
     expect(comboEscalation(2).trauma).toBe(0.1); expect(comboEscalation(2).kick).toBe(1.2); expect(comboEscalation(2).particles).toBe(1.75); expect(comboEscalation(2).sweepStep).toBeCloseTo(28 / 1.2);
     expect(comboEscalation(4).sweepStep).toBe(20);
+  });
+  it('draws a line clear through sugar cubes without flavour colours', () => {
+    const gradient = { addColorStop: () => undefined, setTransform: () => undefined };
+    const context = new Proxy({ createImageData: blankImage }, { get: (target, key): unknown => Reflect.get(target, key) ?? (() => gradient), set: (target, key, value) => Reflect.set(target, key, value) }) as unknown as CanvasRenderingContext2D;
+    vi.stubGlobal('Path2D', class { constructor() { return new Proxy(this, { get: () => () => undefined }); } }); vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) });
+    for (const reduced of [false, true]) {
+      const director = createDirector();
+      director.receive([{ type: 'cleared', rows: [0], cols: [], cells: [0, 1, 2, 3, 4, 5, 6, 7], flavoursByCell: [1, 1, 8, 9, 2, 8, 1, 8] }, { type: 'scored', points: 10, parts: { place: 1, lineBase: 9, pop: 0, bigPopBonus: 0, allClear: 0 }, combo: 12, mult: 1 }], 0, reduced);
+      expect(() => { for (let now = 0; now < 900; now += 16) director.draw(context, computeLayout(390, 844), now, now, 16); }).not.toThrow();
+    }
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('SG §20.1 sugar cube crack and removal', () => {
+  // Row 0 clears around the piece placed in column 0: a sugar cube in column 2 and a hard cube in column 4.
+  const events: Parameters<ReturnType<typeof createDirector>['receive']>[0] = [
+    { type: 'placed', slot: 0, piece: { defId: 0, flavour: 1 }, cells: [0], mergedInto: [] },
+    { type: 'cleared', rows: [0], cols: [], cells: [0, 1, 2, 3, 4, 5, 6, 7], flavoursByCell: [1, 1, 8, 1, 9, 1, 1, 1] },
+    { type: 'cubes', removed: [2], cracked: [4] },
+  ];
+  const layout = computeLayout(390, 844); const removalAt = lineCueSchedule(0, 0, 2).burstAt;
+  function run(reduced: boolean) {
+    const fills: string[] = []; const strokes: string[] = []; const scales: [number, number][] = [];
+    const gradient = { addColorStop: () => undefined, setTransform: () => undefined };
+    const methods: Record<string, unknown> = { createImageData: blankImage, fill: () => { fills.push(String(Reflect.get(methods, 'fillStyle'))); }, stroke: () => { strokes.push(String(Reflect.get(methods, 'strokeStyle'))); }, scale: (x: number, y: number) => { scales.push([x, y]); } };
+    const context = new Proxy(methods, { get: (target, key): unknown => Reflect.get(target, key) ?? (() => gradient), set: (target, key, value) => Reflect.set(target, key, value) }) as unknown as CanvasRenderingContext2D;
+    vi.stubGlobal('Path2D', class { constructor() { return new Proxy(this, { get: () => () => undefined }); } }); vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) });
+    const drawn = vi.spyOn(cubes, 'drawCube').mockImplementation(() => undefined);
+    const bursts: { at: number; tier: BurstTier }[] = []; let now = 0; const director = createDirector();
+    director.receive(events, 0, reduced, undefined, layout, 0, undefined, undefined, undefined, '', 0, 0, undefined, undefined, undefined, (_order, tier) => { bursts.push({ at: now, tier }); });
+    const frames: { now: number; hard: number; plain: number; shards: number; rings: number; scales: [number, number][] }[] = [];
+    for (; now <= 600; now += 10) {
+      drawn.mockClear(); fills.length = 0; strokes.length = 0; scales.length = 0; director.draw(context, layout, now, now, 10, reduced);
+      frames.push({ now, hard: drawn.mock.calls.filter((call) => call[1] === 9).length, plain: drawn.mock.calls.filter((call) => call[1] === 8).length, shards: fills.filter((colour) => colour === PALETTE.ui.freeze).length, rings: strokes.filter((colour) => colour === PALETTE.fx.sugar).length, scales: [...scales] });
+    }
+    drawn.mockRestore(); return { frames, bursts, at: (time: number) => frames[time / 10]! };
+  }
+
+  it('keeps the hard sprite until the peak F, then swaps it and breaks 8 shards on the same frame', () => {
+    const { at } = run(false);
+    expect(at(50)).toMatchObject({ hard: 1, shards: 0 }); expect(at(60)).toMatchObject({ hard: 0, shards: 8 });
+    expect(at(500).shards).toBe(0);
+  });
+  it('squashes the sugar cube for 60 ms, then bursts it with a ring and one cue on the line-cell burst frame', () => {
+    const { at, bursts, frames } = run(false);
+    expect(removalAt).toBeGreaterThan(100);
+    expect(bursts).toEqual([{ at: frames.find((frame) => frame.now >= removalAt)!.now, tier: 'cube' }]);
+    const squashed = at(Math.floor(removalAt / 10) * 10).scales.filter(([x, y]) => x > 1.13 && y < 0.87);
+    expect(squashed).toHaveLength(1);
+    expect(frames.filter((frame) => frame.now < removalAt).every((frame) => frame.rings === 0)).toBe(true);
+    expect(at(bursts[0]!.at).rings).toBe(2);
+  });
+  it('only swaps sprites in reduced motion, and still reports the removal for sound', () => {
+    const { frames, bursts } = run(true);
+    expect(frames.every((frame) => frame.hard === 0 && frame.shards === 0 && frame.rings === 0)).toBe(true);
+    expect(bursts).toEqual([{ at: 150, tier: 'cube' }]);
   });
 });

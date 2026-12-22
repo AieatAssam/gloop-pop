@@ -12,31 +12,39 @@
 
 * { box-sizing: border-box; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-body, #ui, #ui * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body, #ui, #ui * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 html, body { width: 100%; }
 body { color: var(--ui-text-primary); }
-#game { display: block; width: 100%; height: 100%; }
+#game { display: block; width: 100%; height: 100%; touch-action: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
-.gloop-topbar { position: absolute; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; pointer-events: none; z-index: 5; }
-.gloop-topbar-actions { display: flex; align-items: center; gap: 8px; pointer-events: none; }
-.gloop-icon-button { width: 44px; height: 44px; padding: 10px; border: 2px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-primary); background: var(--ui-panel-solid); box-shadow: inset 0 1px 0 var(--ui-panel-highlight); pointer-events: auto; cursor: pointer; }
+.gloop-topbar { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: var(--safe-area-top) 24px 0; pointer-events: none; z-index: 5; }
+/* SG §15.1: 12px side padding in the portrait layout (the same H / W >= 1.25 test as computeLayout). */
+@media (max-aspect-ratio: 4/5) { .gloop-topbar { padding-inline: 12px; } }
+.gloop-topbar-actions { flex: none; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.gloop-icon-button { flex: none; width: 44px; height: 44px; padding: 10px; border: 2px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-primary); background: var(--ui-panel-solid); box-shadow: inset 0 1px 0 var(--ui-panel-highlight); pointer-events: auto; cursor: pointer; }
 .gloop-icon-button svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.daily-topbar-pill { height: 36px; max-width: 220px; overflow: hidden; padding: 0 12px; border: 2px solid var(--ui-panel-border); border-radius: 18px; color: var(--ui-text-primary); background: var(--ui-panel-solid); font: 800 15px/1.2 Nunito, sans-serif; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+/* The 36px pill has a 44px touch height: transparent 4px borders above and below, with the visible border drawn as an inset shadow. */
+.daily-topbar-pill { height: 44px; min-width: 0; max-width: 220px; overflow: hidden; padding: 0 12px; border: solid transparent; border-width: 4px 0; border-radius: 18px / 22px; color: var(--ui-text-primary); background: var(--ui-panel-solid) padding-box; box-shadow: inset 0 0 0 2px var(--ui-panel-border); font: 800 15px/1.2 Nunito, sans-serif; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+@media (max-width: 389px) { .daily-topbar-pill { padding: 0 8px; font-size: 14px; } }
 .gloop-icon-button:focus-visible { outline: 3px solid var(--ui-focus-ring); outline-offset: 3px; }
 .button:focus-visible, .text-button:focus-visible, .daily-topbar-pill:focus-visible, .mode-card:focus-visible, .settings-toggle:focus-visible, select:focus-visible { outline: 3px solid var(--ui-focus-ring); outline-offset: 3px; }
-.tutorial-topbar-skip { display: none; min-height: 44px; padding: 0 14px; font-size: 16px; pointer-events: auto; }
+.gloop-topbar .tutorial-topbar-skip { display: none; min-height: 44px; padding: 0 14px; font-size: 16px; pointer-events: auto; }
 .gloop-topbar.is-tutorial .gloop-topbar-actions { display: none; }
 .gloop-topbar.is-tutorial .tutorial-topbar-skip { margin-left: auto; }
 .tutorial-layer .tutorial-skip { display: none; }
 .tutorial-skip { position: absolute; right: 24px; top: 0; min-height: 44px; pointer-events: auto; }
 .controls-hint { display: none; }
-@media (min-width: 700px) { .controls-hint { position: absolute; bottom: 28px; left: 50%; display: block; color: var(--ui-text-dim); font: 700 14px/1.2 Nunito, sans-serif; white-space: nowrap; text-align: center; transform: translateX(-50%); pointer-events: none; } }
-.controls-hint[hidden], #ui:has(.gloop-overlay.is-visible) .controls-hint { display: none; }
-.gloop-overlay { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; padding: 20px; background: var(--ui-scrim); pointer-events: auto; }
+/* spec-note: The hint names keys and a mouse drag, so it only shows where a mouse is present; iPads are wide but touch-only. */
+@media (min-width: 700px) and (hover: hover) { .controls-hint { position: absolute; bottom: 28px; left: 50%; display: block; color: var(--ui-text-dim); font: 700 14px/1.2 Nunito, sans-serif; white-space: nowrap; text-align: center; transform: translateX(-50%); pointer-events: none; } }
+.controls-hint[hidden], #ui:has(.gloop-overlay.is-visible) .controls-hint, #ui:has(.gloop-overlay.is-visible) .tutorial-bubble { display: none; }
+.gloop-overlay { position: fixed; inset: 0; z-index: 10; display: none; overflow-y: auto; overscroll-behavior: contain; padding: max(20px, calc(var(--safe-area-top) + 8px)) 20px max(20px, calc(var(--safe-area-bottom) + 8px)); background: var(--ui-scrim); pointer-events: auto; }
 .gloop-overlay.is-visible { display: flex; }
-.gloop-modal { width: min(100%, 360px); display: grid; justify-items: center; gap: 18px; text-align: center; animation: modal-in 220ms cubic-bezier(.34,1.56,.64,1) both; }
+/* Auto margins centre the panel and, unlike align-items, keep its top reachable when it is taller than the screen. */
+.gloop-modal { margin: auto; width: min(100%, 360px); display: grid; justify-items: center; gap: 18px; text-align: center; animation: modal-in 220ms cubic-bezier(.34,1.56,.64,1) both; }
 .gloop-modal--game-over { animation-name: game-over-in; }
+/* Play again stays on screen when a full result is taller than a small phone (R4). */
+.gloop-modal--game-over > .button--primary { position: sticky; bottom: calc(var(--safe-area-bottom) + 8px); z-index: 1; }
 .gloop-modal h1 { margin: 0 0 4px; color: var(--ui-text-primary); font: 800 30px/1.1 "Baloo 2", ui-rounded, system-ui, sans-serif; }
 .gloop-result-score { margin: -10px 0 0; color: var(--ui-text-primary); font: 800 56px/1 "Baloo 2", ui-rounded, system-ui, sans-serif; }
 .gloop-result-best { margin: -8px 0 2px; color: var(--ui-gold); font: 800 17px/1.3 Nunito, ui-rounded, system-ui, sans-serif; }
@@ -50,10 +58,12 @@ body { color: var(--ui-text-primary); }
 .gloop-rewards { width: 100%; display: grid; gap: 8px; color: var(--ui-text-primary); font: 800 16px "Nunito", sans-serif; }
 .gloop-rewards p { margin: 0; }
 .xp-track { height: 12px; overflow: hidden; border-radius: 6px; background: var(--ui-track); box-shadow: inset 0 1px 2px var(--light-shadow); }
-.xp-levels { display: flex; justify-content: space-between; color: var(--ui-text-secondary); font: 700 12px/1 Nunito, sans-serif; }
-.xp-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(var(--ui-xp-top), var(--ui-xp-bottom)); box-shadow: inset 0 2px 0 var(--light-specular-soft); transition: width 600ms cubic-bezier(.22,1,.36,1); }
-.gloop-toast { position: fixed; z-index: 20; top: var(--toast-play-top, calc(var(--safe-area-top) + 64px)); left: var(--toast-play-left, 50%); height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 18px; border: 2px solid var(--ui-gold); border-radius: 22px; color: var(--ui-text-primary); background: var(--ui-panel-solid); box-shadow: 0 8px 20px var(--light-shadow-deep), inset 0 1px 0 var(--ui-panel-highlight); font: 800 15px "Nunito", sans-serif; white-space: nowrap; transform: translate(-50%, -50%); animation: toast-in 180ms cubic-bezier(.34,1.56,.64,1) both; pointer-events: none; }
-.gloop-toast::before { width: 10px; height: 10px; border-radius: 50%; background: var(--ui-gold); content: ""; }
+.xp-levels { display: flex; justify-content: space-between; color: var(--ui-text-secondary); font: 700 14px/1 Nunito, sans-serif; }
+.xp-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(var(--ui-xp-top), var(--ui-xp-bottom)); box-shadow: inset 0 1.5px 1px -0.5px var(--light-specular-soft); transition: width 600ms cubic-bezier(.22,1,.36,1); }
+.gloop-toast { position: fixed; z-index: 20; top: var(--toast-play-top, calc(var(--safe-area-top) + 64px)); left: var(--toast-play-left, 50%); width: max-content; max-width: calc(100vw - 24px); min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 4px 18px; border: 2px solid var(--ui-gold); border-radius: 22px; color: var(--ui-text-primary); background: var(--ui-panel-solid); box-shadow: 0 8px 20px var(--light-shadow-deep), inset 0 1px 0 var(--ui-panel-highlight); font: 800 15px/1.2 "Nunito", sans-serif; transform: translate(-50%, -50%); animation: toast-in 180ms cubic-bezier(.34,1.56,.64,1) both; pointer-events: none; }
+/* spec-note: while a tutorial bubble shows above the tray, toasts use the SG y 64 spot so they don't cover it. */
+#ui:where(:has(.tutorial-bubble:not([hidden]))) .gloop-toast { top: calc(var(--safe-area-top) + 64px); left: 50%; }
+.gloop-toast::before { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ui-gold); content: ""; }
 .gloop-toast[data-accent="coin"] { border-color: var(--ui-coin); }.gloop-toast[data-accent="xp"] { border-color: var(--ui-xp-bottom); }.gloop-toast[data-accent="streak"] { border-color: var(--ui-streak); }.gloop-toast[data-accent="freeze"] { border-color: var(--ui-freeze); }
 .gloop-toast[data-accent="coin"]::before { background: var(--ui-coin); }.gloop-toast[data-accent="xp"]::before { background: var(--ui-xp-bottom); }.gloop-toast[data-accent="streak"]::before { background: var(--ui-streak); }.gloop-toast[data-accent="freeze"]::before { background: var(--ui-freeze); }
 .gloop-toast.is-exiting { animation: toast-out 160ms ease both; }
@@ -81,6 +91,8 @@ body { color: var(--ui-text-primary); }
 .home-play { width: 100%; }
 .mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .mode-card { display: flex; align-items: center; gap: 10px; min-height: 88px; padding: 10px; border: 2px solid var(--ui-panel-border); border-radius: 18px; color: var(--ui-text-primary); background: var(--ui-panel-solid); text-align: left; cursor: pointer; }
+/* An odd last card fills its row. */
+.mode-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .mode-card canvas { width: 56px; height: 56px; flex: 0 0 56px; }
 .mode-card-copy { display: grid; gap: 3px; }
 .mode-card-copy strong { font: 800 18px/1.1 "Baloo 2", sans-serif; }
@@ -95,28 +107,30 @@ body { color: var(--ui-text-primary); }
 .missions-pips { display: flex; gap: 7px; }
 .missions-pip { width: 10px; height: 10px; border-radius: 50%; background: var(--ui-track); }
 .missions-pip.is-claimed { background: var(--ui-gold); box-shadow: 0 0 0 2px var(--light-specular-soft); }
-.mission-row { min-height: 68px; display: grid; grid-template-columns: 28px minmax(0,1fr) 96px; align-items: center; gap: 8px; border-top: 1px solid color-mix(in srgb, var(--ui-panel-border) 50%, transparent); animation: mission-crossfade 160ms ease both; }
+.mission-row { min-height: 68px; display: grid; grid-template-columns: 40px minmax(0,1fr) 96px; align-items: center; gap: 8px; border-top: 1px solid var(--ui-divider); animation: mission-crossfade 160ms ease both; }
 .mission-difficulty { color: var(--ui-gold); font: 800 13px/1 "Nunito", sans-serif; white-space: nowrap; }
 .mission-copy { min-width: 0; display: grid; gap: 5px; }
 .mission-text { color: var(--ui-text-primary); font: 700 14px/1.25 "Nunito", sans-serif; }
 .mission-progress-line { display: flex; align-items: center; gap: 8px; }
 .mission-progress-track { height: 8px; flex: 1; overflow: hidden; border-radius: 5px; background: var(--ui-track); }
 .mission-progress-track i { height: 100%; display: block; border-radius: inherit; background: linear-gradient(var(--ui-gold), var(--ui-primary-bottom)); transition: width 180ms ease; }
-.mission-progress-line small, .mission-side small { color: var(--ui-text-secondary); font: 700 12px/1 "Nunito", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mission-progress-line small, .mission-side small { color: var(--ui-text-secondary); font: 700 13px/1 "Nunito", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mission-side { min-height: 56px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; }
-.mission-change { width: 36px; height: 36px; border: 1px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); box-shadow: 0 2px 0 var(--ui-secondary-lip); font: 800 23px/1 "Nunito", sans-serif; cursor: pointer; }
-.mission-side .mission-claim { min-height: 40px; padding: 0 12px; border-radius: 20px; font: 800 18px/1 "Baloo 2", sans-serif; animation: mission-pulse 1400ms ease-in-out infinite; }
+.mission-change { position: relative; width: 36px; height: 36px; border: 1px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); box-shadow: 0 2px 0 var(--ui-secondary-lip); font: 800 23px/1 "Nunito", sans-serif; cursor: pointer; }
+/* 44 px tap height, grown upward only: the next row paints over anything below the button. */
+.mission-change::after, .mission-claim::after { content: ""; position: absolute; inset: -9px -5px 0; }
+.mission-side .mission-claim { position: relative; min-height: 40px; padding: 0 12px; border-radius: 20px; font: 800 18px/1 "Baloo 2", sans-serif; animation: mission-pulse 1400ms ease-in-out infinite; }
 .mission-done { color: var(--ui-success); font: 700 13px/1 "Nunito", sans-serif; }
 .mission-coin-flight { position: fixed; z-index: 20; width: 16px; height: 16px; border: 1px solid var(--ui-gold); border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--light-specular-soft), var(--ui-coin) 58%, var(--ui-gold)); box-shadow: 0 2px 5px var(--light-shadow); pointer-events: none; }
 .mission-row.is-claimed .mission-text { color: var(--ui-text-secondary); }
-.missions-footer { min-height: 40px; display: flex; flex-direction: column; justify-content: center; gap: 4px; border-top: 1px solid color-mix(in srgb, var(--ui-panel-border) 50%, transparent); color: var(--ui-text-secondary); font: 700 12px/1.2 "Nunito", sans-serif; }
+.missions-footer { min-height: 40px; display: flex; flex-direction: column; justify-content: center; gap: 4px; border-top: 1px solid var(--ui-divider); color: var(--ui-text-secondary); font: 700 13px/1.2 "Nunito", sans-serif; }
 @keyframes mission-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.04); } }
 @keyframes mission-crossfade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mission-claim { animation: none; } }
 .weekly-card span { color: var(--ui-gold); font-weight: 800; }
 .weekly-card small { color: var(--ui-text-secondary); font-size: 13px; }
 .daily-share-grid { width: min(100%, 440px); display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; align-self: center; }
-.daily-share-square { aspect-ratio: 1; border-radius: 8px; box-shadow: inset 0 2px 0 var(--light-specular-soft), inset 0 -2px 0 var(--light-shadow); }
+.daily-share-square { aspect-ratio: 1; border-radius: 8px; box-shadow: inset 0 1.5px 1px -0.5px var(--light-specular-soft), inset 0 -2px 0 var(--light-shadow); }
 .daily-result-panel { align-items: center; text-align: center; }
 .daily-result-score { color: var(--ui-text-primary); font: 800 clamp(48px, 12vw, 76px)/1 "Baloo 2", sans-serif; }
 .daily-result-panel > p { margin: 0; color: var(--ui-gold); font-weight: 800; }
@@ -134,12 +148,15 @@ body { color: var(--ui-text-primary); }
 .streak-strip { display: flex; justify-content: center; gap: 14px; min-height: 28px; }
 .streak-day { width: 28px; height: 28px; display: grid; place-items: center; border: 2px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-secondary); background: var(--ui-panel-solid); font-size: 14px; font-weight: 800; }
 .streak-day.is-today { border-color: var(--ui-gold); color: var(--ui-gold); }
-.home-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 16px; }
-.text-button { border: 0; padding: 8px; color: var(--ui-text-secondary); background: transparent; font: 800 15px "Nunito", sans-serif; text-decoration: underline; cursor: pointer; }
+.home-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 16px; }
+.text-button { min-height: 44px; border: 0; padding: 8px; color: var(--ui-text-secondary); background: transparent; font: 800 15px "Nunito", sans-serif; text-decoration: underline; cursor: pointer; }
 .full-screen-panel h1 { min-width: 0; margin: 0; color: var(--ui-text-primary); font: 800 34px/1.1 "Baloo 2", sans-serif; overflow-wrap: anywhere; }
 /* Header row wraps on narrow phones instead of pushing the coin count off the panel; sticky keeps back + coins on screen while the list scrolls. */
 .screen-header { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.panel.full-screen-panel { background: var(--ui-panel-solid); }
 .full-screen-panel > .screen-header { position: sticky; top: 0; z-index: 2; padding: 4px 0; background: var(--ui-panel-solid); }
+/* The header sticks below the panel padding, so cover that strip too or scrolled rows show above it. */
+.full-screen-panel > .screen-header::before { content: ""; position: absolute; inset: -24px 0 100%; background: inherit; }
 .screen-back { min-height: 44px; padding: 0 18px; font-size: 16px; }
 .stats-list { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 0; font-size: 14px; }
 .stats-list dt { color: var(--ui-text-secondary); }
@@ -148,10 +165,10 @@ body { color: var(--ui-text-primary); }
 .settings-list { display: grid; gap: 10px; }
 .volume-row { display: grid; grid-template-columns: minmax(112px, 1fr) 160px 44px; }
 .volume-row > label { line-height: 1.25; }
-.volume-row input[type="range"] { width: 160px; height: 24px; accent-color: var(--ui-toggle-on); background: transparent; }
+.volume-row input[type="range"] { -webkit-appearance: none; appearance: none; width: 160px; height: 44px; margin: 0; accent-color: var(--ui-toggle-on); background: transparent; }
 .volume-row input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg,var(--ui-toggle-on) 0%,var(--ui-toggle-on) var(--volume-fill,0%),var(--ui-track) var(--volume-fill,0%),var(--ui-track) 100%); }
 .volume-row input[type="range"]::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg,var(--ui-toggle-on) 0%,var(--ui-toggle-on) var(--volume-fill,0%),var(--ui-track) var(--volume-fill,0%),var(--ui-track) 100%); }
-.volume-row input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -8px; border: 0; border-radius: 50%; background: var(--ui-toggle-knob); box-shadow: 0 2px 5px var(--light-shadow); }
+.volume-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; margin-top: -8px; border: 0; border-radius: 50%; background: var(--ui-toggle-knob); box-shadow: 0 2px 5px var(--light-shadow); }
 .volume-row input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--ui-toggle-knob); box-shadow: 0 2px 5px var(--light-shadow); }
 .volume-row input[type="range"]:disabled { opacity: .5; }
 .volume-value { color: var(--ui-text-secondary); font: 700 13px/1 Nunito, sans-serif; font-variant-numeric: tabular-nums; text-align: right; }
@@ -163,9 +180,9 @@ body { color: var(--ui-text-primary); }
 .credits-line { margin: 0 0 12px; color: var(--ui-text-primary); font: 700 15px/1.4 Nunito, sans-serif; overflow-wrap: anywhere; }
 .credits-line a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 2px; color: var(--ui-text-primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .credits-line a:focus-visible { outline: 3px solid var(--ui-focus-ring); outline-offset: 2px; border-radius: 4px; }
-.credits-note { margin: 8px 0 0; color: var(--ui-text-secondary); font: 700 12px/1.4 Nunito, sans-serif; }
+.credits-note { margin: 8px 0 0; color: var(--ui-text-secondary); font: 700 14px/1.4 Nunito, sans-serif; }
 .settings-row { min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 12px; border: 2px solid var(--ui-panel-border); border-radius: 16px; background: var(--ui-panel-solid); color: var(--ui-text-primary); font: 800 15px/1.2 Nunito, sans-serif; }
-.settings-row select { max-width: 150px; min-height: 40px; padding: 0 10px; border: 2px solid var(--ui-panel-border); border-radius: 12px; color: var(--ui-text-primary); background: var(--ui-panel); font: 800 14px Nunito, sans-serif; }
+.settings-row select { max-width: 170px; min-height: 44px; padding: 0 10px; border: 2px solid var(--ui-panel-border); border-radius: 12px; color: var(--ui-text-primary); background: var(--ui-panel); font: 800 16px Nunito, sans-serif; }
 .settings-toggle { width: 52px; height: 30px; flex: 0 0 52px; position: relative; border: 0; border-radius: 16px; background: var(--ui-toggle-off); cursor: pointer; }
 .settings-toggle[aria-checked="true"] { background: var(--ui-toggle-on); }
 .settings-toggle::after { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; border-radius: 50%; background: var(--ui-toggle-knob); box-shadow: 0 2px 5px var(--light-shadow); transition: transform 160ms cubic-bezier(.34,1.56,.64,1); }
@@ -177,8 +194,10 @@ body { color: var(--ui-text-primary); }
 .how-to-demo canvas { width: 100%; height: 120px; border: 2px solid var(--ui-panel-border); border-radius: 16px; background: var(--ui-panel-solid); }
 .adult-check-input { width: 140px; padding: 12px; border: 2px solid var(--ui-panel-border); border-radius: 14px; background: var(--ui-track); color: var(--ui-text-primary); font: 800 28px/1 Nunito, sans-serif; text-align: center; }
 .rescue-copy { margin: -8px 0 0; color: var(--ui-text-secondary); font: 700 16px/1.4 Nunito, sans-serif; }
-.daily-topbar-pill.is-at-risk { border-color: var(--ui-streak); color: var(--ui-streak); }
+.daily-topbar-pill.is-at-risk { box-shadow: inset 0 0 0 2px var(--ui-streak); color: var(--ui-streak); }
+@media (max-width: 600px) { .daily-topbar-pill.is-at-risk { padding: 0 10px; font-size: 13px; line-height: 1.15; white-space: normal; } }
 .tutorial-layer { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
+#ui:has(.screen-wrap) .tutorial-layer { display: none; }
 .tutorial-bubble { position: absolute; left: 50%; width: min(300px, calc(100vw - 32px)); padding: 13px 16px; border: 2px solid var(--ui-panel-border); border-radius: 16px; color: var(--ui-bubble-text); background: var(--ui-bubble); box-shadow: 0 8px 20px var(--light-shadow-deep), inset 0 1px 0 var(--ui-panel-highlight); font: 800 18px/1.25 Nunito, sans-serif; text-align: center; transform: translateX(-50%) scale(.8); animation: bubble-in 200ms cubic-bezier(.34,1.56,.64,1) forwards; }
 .tutorial-bubble::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 14px; height: 14px; border-right: 2px solid var(--ui-panel-border); border-bottom: 2px solid var(--ui-panel-border); background: var(--ui-bubble); transform: translateX(-50%) rotate(45deg); }
 .tutorial-bubble[hidden] { display: none; }
@@ -189,7 +208,7 @@ body { color: var(--ui-text-primary); }
 @media (max-width: 480px) { .mode-grid { gap: 7px; } .mode-card { gap: 5px; padding: 7px; } .mode-card canvas { width: 44px; height: 44px; flex-basis: 44px; } .mode-card-copy strong { font-size: 16px; } .mode-card-copy small { font-size: 12px; } }
 
 /* SG §20.2–20.5: Adventure map, modal cards and result panels. */
-.adventure-screen { display: block; padding: 0; overflow: hidden; background: linear-gradient(180deg, color-mix(in srgb,var(--ui-panel) 82%,transparent),color-mix(in srgb,var(--ui-panel) 94%,transparent)); }
+.adventure-screen { display: block; padding: 0; overflow: hidden; background: linear-gradient(180deg, var(--ui-map-top),var(--ui-map-bottom)); }
 .adventure-header { position: absolute; z-index: 2; inset: var(--safe-area-top) 0 auto; height: 64px; display: grid; grid-template-columns: 52px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 0 12px; background: var(--ui-panel); box-shadow: 0 4px 12px var(--light-shadow); }
 .adventure-header h1 { min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ui-text-primary); font: 800 28px/1 "Baloo 2",sans-serif; text-align: center; }
 .adventure-back { width: 44px; height: 44px; border: 2px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); font: 800 32px/1 "Nunito",sans-serif; cursor: pointer; }
@@ -197,37 +216,37 @@ body { color: var(--ui-text-primary); }
 .adventure-scroll { position: absolute; inset: calc(var(--safe-area-top) + 64px) 0 calc(var(--safe-area-bottom) + 88px); overflow-y: auto; overscroll-behavior: contain; }
 .adventure-map-column { min-height: 100%; margin: auto; }
 .adventure-map-content { position: relative; width: 100%; }
-.adventure-map-path { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }.adventure-map-path path { fill: none; stroke-width: 10; stroke-linecap: round; stroke-dasharray: 0 18; }.adventure-path-base { stroke: color-mix(in srgb,var(--ui-panel-border) 90%,transparent); }.adventure-path-progress { stroke: color-mix(in srgb,var(--ui-gold) 80%,transparent); }
+.adventure-map-path { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }.adventure-map-path path { fill: none; stroke-width: 10; stroke-linecap: round; stroke-dasharray: 0 18; }.adventure-path-base { stroke: var(--ui-path); }.adventure-path-progress { stroke: var(--ui-path-progress); }
 .adventure-node-wrap { position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; }
-.adventure-node { position: relative; z-index: 1; width: 64px; height: 64px; border: 0; border-radius: 50%; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-primary-top),var(--ui-primary-bottom)); box-shadow: 0 4px 0 var(--ui-primary-lip), inset 0 2px 0 var(--light-specular-soft),0 7px 12px var(--light-shadow); font: 800 24px/1 "Baloo 2",sans-serif; cursor: pointer; }
-.adventure-node.is-won { color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); box-shadow: 0 4px 0 var(--ui-secondary-lip),inset 0 2px 0 var(--light-specular-soft),0 7px 12px var(--light-shadow); }
-.adventure-node.is-locked { color: var(--ui-disabled-text); background: var(--ui-disabled); box-shadow: inset 0 2px 0 var(--light-specular-soft); cursor: default; }
+.adventure-node { position: relative; z-index: 1; width: 64px; height: 64px; border: 0; border-radius: 50%; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-primary-top),var(--ui-primary-bottom)); box-shadow: 0 4px 0 var(--ui-primary-lip), inset 0 1.5px 1px -0.5px var(--light-specular-soft),0 7px 12px var(--light-shadow); font: 800 24px/1 "Baloo 2",sans-serif; cursor: pointer; }
+.adventure-node.is-won { color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); box-shadow: 0 4px 0 var(--ui-secondary-lip),inset 0 1.5px 1px -0.5px var(--light-specular-soft),0 7px 12px var(--light-shadow); }
+.adventure-node.is-locked { color: var(--ui-disabled-text); background: var(--ui-disabled); box-shadow: inset 0 1.5px 1px -0.5px var(--light-specular-soft); cursor: default; }
 .adventure-node.is-hard { outline: 4px solid var(--ui-danger); outline-offset: 3px; width: 72px; height: 72px; }
 .adventure-node.is-next { animation: adventure-pulse 1200ms ease-in-out infinite alternate; }
 .adventure-node-art { position: absolute; z-index: 2; top: -30px; width: 40px; height: 40px; pointer-events: none; }
 .adventure-node-caption,.adventure-node-stars,.adventure-node-hard { z-index: 1; margin-top: 3px; color: var(--ui-text-primary); font: 800 12px/1 "Nunito",sans-serif; white-space: nowrap; }
 .adventure-node-stars { color: var(--ui-gold); letter-spacing: 2px; font-size: 15px; }.adventure-node-hard { color: var(--ui-danger); }
-.adventure-chapter-card { position: absolute; z-index: 1; height: 112px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 12px; border: 2px solid var(--ui-panel-border); border-radius: 20px; background: linear-gradient(var(--ui-panel-solid),var(--ui-panel)); box-shadow: 0 6px 16px var(--light-shadow),inset 0 2px 0 var(--light-specular-soft); }
-.adventure-chapter-card canvas { flex: 0 0 56px; width: 56px; height: 56px; }.adventure-chapter-copy { min-width: 0; display: grid; gap: 4px; overflow: hidden; }.adventure-chapter-copy strong,.adventure-chapter-copy small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.adventure-chapter-copy strong { color: var(--ui-text-primary); font: 800 16px/1.1 "Baloo 2",sans-serif; }.adventure-chapter-copy small { color: var(--ui-text-secondary); font: 700 11px/1.15 "Nunito",sans-serif; }
+.adventure-chapter-card { position: absolute; z-index: 1; height: 112px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 12px; border: 2px solid var(--ui-panel-border); border-radius: 20px; background: linear-gradient(var(--ui-panel-solid),var(--ui-panel)); box-shadow: 0 6px 16px var(--light-shadow),inset 0 1.5px 1px -0.5px var(--light-specular-soft); }
+.adventure-chapter-card canvas { flex: 0 0 56px; width: 56px; height: 56px; }.adventure-chapter-copy { min-width: 0; display: grid; gap: 4px; overflow: hidden; }.adventure-chapter-copy strong,.adventure-chapter-copy small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.adventure-chapter-copy strong { color: var(--ui-text-primary); font: 800 16px/1.1 "Baloo 2",sans-serif; }.adventure-chapter-copy small { color: var(--ui-text-secondary); font: 700 14px/1.2 "Nunito",sans-serif; }
 .adventure-footer-bar { position: absolute; z-index: 3; bottom: 0; left: 50%; height: calc(88px + var(--safe-area-bottom)); display: flex; justify-content: center; align-items: flex-start; padding-top: 16px; box-sizing: border-box; transform: translateX(-50%); background: var(--ui-panel); box-shadow: 0 -4px 12px var(--light-shadow); }
 .adventure-footer { width: min(calc(100% - 32px),360px); }
 .adventure-all-won { width: 100%; margin: 10px 0 0; padding: 0 20px; box-sizing: border-box; color: var(--ui-text-primary); text-align: center; font: 800 15px/1.3 "Nunito",sans-serif; }
-.adventure-modal-shade { position: fixed; z-index: 12; inset: 0; display: grid; place-items: center; padding: 24px 16px; background: var(--ui-scrim); }
+.adventure-modal-shade { position: fixed; z-index: 12; inset: 0; display: grid; place-items: center; padding: max(24px, calc(var(--safe-area-top) + 8px)) 16px max(24px, calc(var(--safe-area-bottom) + 8px)); background: var(--ui-scrim); }
 /* spec-note: #ui is pointer-events:none and only .button re-enables it; these overlays need it for their × , text buttons and booster tiles. */
 .adventure-modal-shade, .adventure-result-panel { pointer-events: auto; }
-.adventure-level-card,.adventure-result-panel { position: relative; width: min(100%,360px); max-height: calc(100% - 24px); overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.adventure-level-card,.adventure-result-panel { position: relative; width: min(100%,360px); max-height: 100%; overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 24px; }
 .adventure-result-shade { padding-top: calc(var(--safe-area-top) + 96px); }.adventure-result-shade .adventure-result-panel { max-height: 100%; }
 .adventure-card-body { min-height: 0; overflow-y: auto; display: grid; gap: 12px; padding: 0 2px 4px; }
-.adventure-card-title { display: grid; gap: 2px; }.adventure-card-title h2,.adventure-result-panel h2 { margin: 0; color: var(--ui-text-primary); font: 800 28px/1.05 "Baloo 2",sans-serif; }.adventure-card-title small,.adventure-star-threshold,.adventure-result-panel small { color: var(--ui-text-secondary); font: 700 13px/1.35 "Nunito",sans-serif; }
+.adventure-card-title { display: grid; gap: 2px; }.adventure-card-title h2,.adventure-result-panel h2 { margin: 0; color: var(--ui-text-primary); font: 800 28px/1.05 "Baloo 2",sans-serif; }.adventure-card-title small,.adventure-star-threshold,.adventure-threshold-row small,.adventure-result-panel small { color: var(--ui-text-secondary); font: 700 14px/1.35 "Nunito",sans-serif; }
 .adventure-card-close { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 2px solid var(--ui-panel-border); border-radius: 50%; color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); font: 800 24px/1 "Nunito",sans-serif; cursor: pointer; }
-.adventure-hard-chip { width: max-content; padding: 4px 8px; border: 2px solid var(--ui-danger); border-radius: 12px; color: var(--ui-text-primary); font: 800 12px/1 "Nunito",sans-serif; }
+.adventure-hard-chip { width: max-content; padding: 4px 8px; border: 2px solid var(--ui-danger); border-radius: 12px; color: var(--ui-text-primary); font: 800 14px/1 "Nunito",sans-serif; }
 .adventure-card-goals { display: grid; gap: 6px; }.adventure-goal-row { min-height: 48px; display: flex; align-items: center; gap: 10px; color: var(--ui-text-primary); font: 700 15px/1.25 "Nunito",sans-serif; }.adventure-goal-row canvas { flex: 0 0 40px; width: 40px; height: 40px; }
 .adventure-tip { margin: 0; padding: 12px; border: 2px solid var(--ui-panel-border); border-radius: 16px; color: var(--ui-bubble-text); background: var(--ui-bubble); font: 800 14px/1.3 "Nunito",sans-serif; }
 .adventure-moves-row { display: flex; align-items: center; justify-content: space-between; color: var(--ui-text-secondary); font: 700 16px/1 "Nunito",sans-serif; }.adventure-moves-row strong { color: var(--ui-text-primary); font: 800 32px/1 "Baloo 2",sans-serif; }
 .adventure-threshold-line { display: grid; gap: 5px; }.adventure-threshold-row { display: flex; align-items: center; gap: 8px; }.adventure-threshold-stars { min-width: 36px; color: var(--ui-gold); font: 800 14px/1 "Baloo 2",sans-serif; letter-spacing: 1px; }
-.adventure-card-actions { flex: 0 0 auto; display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--ui-panel-border); }.adventure-result-panel { align-items: center; text-align: center; overflow-y: auto; }.adventure-result-panel > .button,.adventure-result-panel > .text-button { width: 100%; }.adventure-result-panel p { margin: 0; color: var(--ui-text-primary); font: 700 16px/1.3 "Nunito",sans-serif; }.adventure-result-stars { display: flex; align-items: center; gap: 10px; color: var(--ui-track); font: 800 58px/1 "Baloo 2",sans-serif; text-shadow: 0 2px 0 var(--ui-panel-border); }.adventure-star-slot { position: relative; width: 58px; height: 64px; display: grid; place-items: center; }.adventure-star-slot.is-centre { width: 76px; height: 76px; transform: translateY(-10px); font-size: 76px; }.adventure-star-fill { position: absolute; color: var(--ui-gold); text-shadow: 0 3px 0 var(--ui-coin-shade),0 0 16px color-mix(in srgb,var(--ui-gold) 60%,transparent); transform: scale(0); animation: adventure-star-fill 320ms cubic-bezier(.2,1.4,.4,1) forwards; }.adventure-xp-track { width: 100%; height: 12px; overflow: hidden; border-radius: 8px; background: var(--ui-track); box-shadow: inset 0 1px 3px var(--light-shadow); }.adventure-xp-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(var(--ui-xp-top),var(--ui-xp-bottom)); box-shadow: inset 0 2px 0 var(--light-specular-soft); transition: width 600ms cubic-bezier(.22,1,.36,1); }.adventure-result-goal { padding: 8px 14px; border: 2px solid var(--ui-panel-border); border-radius: 20px; background: var(--ui-panel-solid); }.adventure-result-near { color: var(--ui-text-secondary)!important; }.adventure-result-rewards { color: var(--ui-gold)!important; font-weight: 800!important; }
-.adventure-streak-row,.adventure-assist-row { display: flex; align-items: center; gap: 10px; color: var(--ui-text-primary); font: 800 14px/1.2 "Nunito",sans-serif; }.adventure-streak-row { display: grid; padding: 10px 12px; border-radius: 14px; background: linear-gradient(var(--ui-panel-solid),var(--ui-panel)); box-shadow: inset 0 2px 0 var(--light-specular-soft); }.adventure-streak-row small,.adventure-assist-row small,.adventure-booster-captions small { color: var(--ui-text-secondary); font: 700 11px/1.25 "Nunito",sans-serif; }.adventure-assist-row { padding: 8px 10px; border-radius: 14px; background: var(--ui-panel-solid); }.adventure-assist-row .settings-toggle { margin-left: auto; }.adventure-assist-row span { display: grid; gap: 2px; }.adventure-coin-balance { justify-self: end; padding: 5px 10px; border: 1px solid var(--ui-panel-border); border-radius: 16px; color: var(--ui-coin); background: linear-gradient(var(--ui-panel-solid),var(--ui-panel)); font: 800 12px/1 "Nunito",sans-serif; font-variant-numeric: tabular-nums; }.adventure-booster-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }.adventure-booster-tile { position: relative; min-width: 0; min-height: 112px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 6px; border: 2px solid var(--ui-panel-border); border-radius: 18px; color: var(--ui-text-primary); background: linear-gradient(155deg,var(--ui-panel-solid),var(--ui-panel)); box-shadow: 0 3px 0 var(--ui-panel-border),inset 0 2px 0 var(--light-specular-soft); font: 800 12px/1.1 "Nunito",sans-serif; cursor: pointer; }.adventure-booster-tile:disabled { cursor: default; }.adventure-booster-tile.is-selected { border: 3px solid var(--ui-gold); transform: translateY(-2px); box-shadow: 0 4px 0 var(--ui-coin-shade),0 7px 12px var(--light-shadow),inset 0 2px 0 var(--light-specular-soft); }.adventure-booster-tile.is-selected::before { content: "✓"; position: absolute; z-index: 2; top: 3px; left: 3px; width: 20px; height: 20px; display: grid; place-items: center; border: 2px solid var(--ui-text-on-primary); border-radius: 50%; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-success-top),var(--ui-success-bottom)); font: 800 12px/1 "Nunito",sans-serif; }.adventure-booster-tile.is-locked { border-color: var(--ui-gold); }.adventure-booster-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-primary-top),var(--ui-primary-bottom)); box-shadow: 0 3px 0 var(--ui-primary-lip),inset 0 2px 0 var(--light-specular-soft); font: 800 24px/1 "Baloo 2",sans-serif; }.adventure-booster-icon svg,.adventure-booster-button svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }.booster-icon-shuffle { background: linear-gradient(var(--ui-xp-top),var(--ui-xp-bottom)); }.booster-icon-pop { background: linear-gradient(var(--flavour-cherry-light),var(--flavour-cherry-base)); }.adventure-booster-count { position: absolute; top: 4px; right: 5px; color: var(--ui-text-secondary); font: 800 11px/1 "Nunito",sans-serif; }.adventure-booster-buy { width: 100%; min-height: 28px; display: grid; place-items: center; border-radius: 14px; color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); font-size: 11px; }.adventure-booster-description { color: var(--ui-text-secondary); font: 700 10px/1.15 "Nunito",sans-serif; }.adventure-booster-captions { display: grid; gap: 3px; padding: 0 3px; }
-.adventure-booster-bar { position: absolute; z-index: 5; display: flex; gap: 8px; pointer-events: none; }.adventure-booster-bar[hidden] { display: none; }.adventure-booster-button { width: 44px; height: 44px; display: grid; place-items: center; border: 2px solid var(--ui-gold); border-radius: 50%; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-primary-top),var(--ui-primary-bottom)); box-shadow: 0 3px 0 var(--ui-primary-lip),0 5px 10px var(--light-shadow),inset 0 2px 0 var(--light-specular-soft); pointer-events: auto; cursor: pointer; font: 800 24px/1 "Baloo 2",sans-serif; }.adventure-booster-button.booster-icon-shuffle { background: linear-gradient(var(--ui-xp-top),var(--ui-xp-bottom)); }.adventure-booster-button.booster-icon-pop { background: linear-gradient(var(--flavour-cherry-light),var(--flavour-cherry-base)); }.adventure-booster-button:disabled { border-color: var(--ui-panel-border); color: var(--ui-disabled-text); background: var(--ui-disabled); box-shadow: none; }
+.adventure-card-actions { flex: 0 0 auto; display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--ui-panel-border); }.adventure-result-panel { align-items: center; text-align: center; overflow-y: auto; }.adventure-result-panel > .button,.adventure-result-panel > .text-button { width: 100%; }.adventure-result-panel p { margin: 0; color: var(--ui-text-primary); font: 700 16px/1.3 "Nunito",sans-serif; }.adventure-result-stars { margin-top: 8px; display: flex; align-items: center; gap: 10px; color: var(--ui-track); font: 800 58px/1 "Baloo 2",sans-serif; text-shadow: 0 2px 0 var(--ui-panel-border); }.adventure-star-slot { position: relative; width: 58px; height: 64px; display: grid; place-items: center; }.adventure-star-slot.is-centre { width: 76px; height: 76px; transform: translateY(-10px); font-size: 76px; }.adventure-star-fill { position: absolute; color: var(--ui-gold); text-shadow: 0 3px 0 var(--ui-coin-shade),0 0 16px var(--ui-star-glow); transform: scale(0); animation: adventure-star-fill 320ms cubic-bezier(.2,1.4,.4,1) forwards; }.adventure-xp-track { width: 100%; height: 12px; overflow: hidden; border-radius: 8px; background: var(--ui-track); box-shadow: inset 0 1px 3px var(--light-shadow); }.adventure-xp-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(var(--ui-xp-top),var(--ui-xp-bottom)); box-shadow: inset 0 1.5px 1px -0.5px var(--light-specular-soft); transition: width 600ms cubic-bezier(.22,1,.36,1); }.adventure-result-goal { padding: 8px 14px; border: 2px solid var(--ui-panel-border); border-radius: 20px; background: var(--ui-panel-solid); }.adventure-result-near { color: var(--ui-text-secondary)!important; }.adventure-result-rewards { color: var(--ui-gold)!important; font-weight: 800!important; }
+.adventure-streak-row,.adventure-assist-row { display: flex; align-items: center; gap: 10px; color: var(--ui-text-primary); font: 800 14px/1.2 "Nunito",sans-serif; }.adventure-streak-row { display: grid; padding: 10px 12px; border-radius: 14px; background: linear-gradient(var(--ui-panel-solid),var(--ui-panel)); box-shadow: inset 0 1.5px 1px -0.5px var(--light-specular-soft); }.adventure-streak-row small,.adventure-assist-row small,.adventure-booster-captions small { color: var(--ui-text-secondary); font: 700 14px/1.25 "Nunito",sans-serif; }.adventure-assist-row { padding: 8px 10px; border-radius: 14px; background: var(--ui-panel-solid); }.adventure-assist-row .settings-toggle { margin-left: auto; }.adventure-assist-row span { display: grid; gap: 2px; }.adventure-coin-balance { justify-self: end; padding: 5px 10px; border: 1px solid var(--ui-panel-border); border-radius: 16px; color: var(--ui-coin); background: linear-gradient(var(--ui-panel-solid),var(--ui-panel)); font: 800 14px/1 "Nunito",sans-serif; font-variant-numeric: tabular-nums; }.adventure-booster-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }.adventure-booster-tile { position: relative; min-width: 0; min-height: 112px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 6px; border: 2px solid var(--ui-panel-border); border-radius: 18px; color: var(--ui-text-primary); background: linear-gradient(155deg,var(--ui-panel-solid),var(--ui-panel)); box-shadow: 0 3px 0 var(--ui-panel-border),inset 0 1.5px 1px -0.5px var(--light-specular-soft); font: 800 14px/1.1 "Nunito",sans-serif; cursor: pointer; }.adventure-booster-tile small { font-size: 12px; }.adventure-booster-tile:disabled { cursor: default; }.adventure-booster-tile.is-selected { border: 3px solid var(--ui-gold); transform: translateY(-2px); box-shadow: 0 4px 0 var(--ui-coin-shade),0 7px 12px var(--light-shadow),inset 0 1.5px 1px -0.5px var(--light-specular-soft); }.adventure-booster-tile.is-selected::before { content: "✓"; position: absolute; z-index: 2; top: 3px; left: 3px; width: 20px; height: 20px; display: grid; place-items: center; border: 2px solid var(--ui-text-on-primary); border-radius: 50%; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-success-top),var(--ui-success-bottom)); font: 800 12px/1 "Nunito",sans-serif; }.adventure-booster-tile.is-locked { border-color: var(--ui-gold); }.adventure-booster-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-primary-top),var(--ui-primary-bottom)); box-shadow: 0 3px 0 var(--ui-primary-lip),inset 0 1.5px 1px -0.5px var(--light-specular-soft); font: 800 24px/1 "Baloo 2",sans-serif; }.adventure-booster-icon svg,.adventure-booster-button svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }.booster-icon-shuffle { background: linear-gradient(var(--ui-xp-top),var(--ui-xp-bottom)); }.booster-icon-pop { background: linear-gradient(var(--flavour-cherry-light),var(--flavour-cherry-base)); }.adventure-booster-count { position: absolute; top: 4px; right: 5px; color: var(--ui-text-secondary); font: 800 12px/1 "Nunito",sans-serif; }.adventure-booster-buy { width: 100%; min-height: 28px; display: grid; place-items: center; border-radius: 14px; color: var(--ui-text-primary); background: linear-gradient(var(--ui-secondary-top),var(--ui-secondary-bottom)); font-size: 12px; }.adventure-booster-description { color: var(--ui-text-secondary); font: 700 12px/1.15 "Nunito",sans-serif; }.adventure-booster-captions { display: grid; gap: 3px; padding: 0 3px; }
+.adventure-booster-bar { position: absolute; z-index: 5; display: flex; gap: 8px; pointer-events: none; }.adventure-booster-bar[hidden] { display: none; }.adventure-booster-button { width: 44px; height: 44px; display: grid; place-items: center; border: 2px solid var(--ui-gold); border-radius: 50%; color: var(--ui-text-on-primary); background: linear-gradient(var(--ui-primary-top),var(--ui-primary-bottom)); box-shadow: 0 3px 0 var(--ui-primary-lip),0 5px 10px var(--light-shadow),inset 0 1.5px 1px -0.5px var(--light-specular-soft); pointer-events: auto; cursor: pointer; font: 800 24px/1 "Baloo 2",sans-serif; }.adventure-booster-button.booster-icon-shuffle { background: linear-gradient(var(--ui-xp-top),var(--ui-xp-bottom)); }.adventure-booster-button.booster-icon-pop { background: linear-gradient(var(--flavour-cherry-light),var(--flavour-cherry-base)); }.adventure-booster-button:disabled { border-color: var(--ui-panel-border); color: var(--ui-disabled-text); background: var(--ui-disabled); box-shadow: none; }
 .adventure-flame-pips { display: inline-flex; align-items: center; gap: 4px; }.adventure-flame-pip { width: 16px; height: 20px; display: grid; place-items: center; color: var(--ui-track); }.adventure-flame-pip svg { width: 16px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }.adventure-flame-pip.is-earned { color: var(--ui-streak); }.adventure-result-streak { display: inline-flex; align-items: center; gap: 8px; color: var(--ui-text-primary)!important; font-weight: 800!important; }.adventure-result-streak .adventure-flame-pip.is-earned { animation: flame-tick 300ms ease-out both; }.adventure-booster-button .booster-used-check { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--ui-disabled); font: 800 16px/1 "Nunito",sans-serif; }
 @keyframes flame-tick { 0% { transform: scale(1); } 45% { transform: scale(1.2); } 100% { transform: scale(1); } }
 @keyframes adventure-star-fill { 0% { transform: scale(0); } 72% { transform: scale(1.25); } 100% { transform: scale(1); } }
@@ -247,23 +266,24 @@ body { color: var(--ui-text-primary); }
   border-radius: 28px;
   color: var(--ui-text-on-primary);
   background: linear-gradient(var(--ui-primary-top), var(--ui-primary-bottom));
-  box-shadow: 0 4px 0 var(--ui-primary-lip), 0 8px 18px var(--light-shadow), inset 0 2px 0 var(--light-specular-soft);
+  box-shadow: 0 4px 0 var(--ui-primary-lip), 0 8px 18px var(--light-shadow), inset 0 1.5px 1px -0.5px var(--light-specular-soft);
   font: 800 22px/1 "Baloo 2", ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif;
   cursor: pointer;
   pointer-events: auto;
   transition: transform 140ms cubic-bezier(.34, 1.56, .64, 1), filter 140ms ease;
 }
-.button:hover { filter: brightness(1.06); transform: scale(1.02); }
+/* Touch screens keep :hover on the last tapped button, so it is limited to real pointers. */
+@media (hover: hover) { .button:hover { filter: brightness(1.06); transform: scale(1.02); } }
 .button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ui-primary-lip); transition-duration: 80ms; }
 .button:focus-visible { outline: 3px solid var(--ui-focus-ring); outline-offset: 3px; }
 .button--secondary {
   min-height: 48px;
   color: var(--ui-text-primary);
   background: linear-gradient(var(--ui-secondary-top), var(--ui-secondary-bottom));
-  box-shadow: 0 4px 0 var(--ui-secondary-lip), 0 8px 18px var(--light-shadow), inset 0 2px 0 var(--light-specular-soft);
+  box-shadow: 0 4px 0 var(--ui-secondary-lip), 0 8px 18px var(--light-shadow), inset 0 1.5px 1px -0.5px var(--light-specular-soft);
   font: 800 18px/1 "Nunito", ui-rounded, system-ui, sans-serif;
 }
-.button--danger { color: var(--ui-text-primary); background: linear-gradient(var(--ui-danger-top), var(--ui-danger-bottom)); box-shadow: 0 4px 0 var(--ui-danger-lip), 0 8px 18px var(--light-shadow), inset 0 2px 0 var(--light-specular-soft); }
+.button--danger { color: var(--ui-text-primary); background: linear-gradient(var(--ui-danger-top), var(--ui-danger-bottom)); box-shadow: 0 4px 0 var(--ui-danger-lip), 0 8px 18px var(--light-shadow), inset 0 1.5px 1px -0.5px var(--light-specular-soft); }
 .panel {
   border: 2px solid var(--ui-panel-border);
   border-radius: 24px;
@@ -303,9 +323,13 @@ body { color: var(--ui-text-primary); }
 .achievement-track { width: 100%; height: 8px; overflow: hidden; border-radius: 5px; background: var(--ui-track); }
 .achievement-track span { display: block; height: 100%; border-radius: inherit; background: var(--ui-gold); }
 .achievement-progress { color: var(--ui-gold)!important; }
-@media (max-width: 420px) { .full-screen-panel { padding: 16px; } .full-screen-panel h1 { font-size: 28px; } .screen-header { gap: 10px; } .adventure-header h1 { font-size: 24px; } .adventure-chips { gap: 6px; } .adventure-chip { padding: 6px 8px; font-size: 13px; } }
+/* The logo and both chips never fit one row on a phone: give the logo its own row so Level and coins stay together. */
+@media (max-width: 480px) { .home-header { gap: 8px 12px; } .gloop-logo { flex-basis: 100%; margin: 0; text-align: center; } }
+@media (max-width: 420px) { .full-screen-panel, .home-panel { padding: 16px; } .full-screen-panel h1 { font-size: 28px; } .screen-header { gap: 10px; } .adventure-header h1 { font-size: 24px; } .adventure-chips { gap: 6px; } .adventure-chip { padding: 6px 8px; font-size: 13px; } }
 @media(max-width:600px){.collection-grid{grid-template-columns:1fr}.achievement-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 6px}.achievement-badge{width:68px;height:68px;border-radius:18px}.achievement-face{width:30px;height:30px}}
 @media(max-width:480px){.volume-row{grid-template-columns:minmax(48px,1fr) 160px 40px;gap:8px;padding-inline:8px}.volume-row input[type="range"]{width:160px}}
+@media (max-width: 360px) { .mode-grid { grid-template-columns: 1fr; } .mode-card { min-height: 64px; } }
+@media(max-width:360px){.volume-row{grid-template-columns:minmax(0,1fr) 110px 40px}.volume-row input[type="range"]{width:110px}}
 @media(min-width:700px){.volume-row{grid-template-columns:minmax(112px,1fr) 200px 44px}.volume-row input[type="range"]{width:200px}}
 .collection-preview-pop { animation: preview-particle-turn 1800ms ease-in-out infinite alternate; }
 @keyframes preview-particle-turn { from { transform: rotate(-4deg) scale(.98); } to { transform: rotate(4deg) scale(1.02); } }
@@ -324,10 +348,13 @@ body { color: var(--ui-text-primary); }
 .mode-lock svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .streak-strip { gap: 10px; }
 .streak-day-wrap { display: grid; justify-items: center; gap: 4px; color: var(--ui-text-secondary); font: 800 14px/1 Nunito, sans-serif; }
+.streak-day-wrap small, .missions-footer small, .run-highlight-gloop small { font-size: inherit; }
 .streak-day { width: 32px; height: 32px; color: var(--ui-text-on-primary); font-size: 16px; }
 .streak-day.is-played { border-color: var(--ui-gold); background: var(--ui-gold); }
 .streak-day.is-today:not(.is-played)::after { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-gold); content: ""; }
 @media (max-width: 480px) { .mode-card-copy small { font-size: 14px; } }
+/* Beside the longest title the lock ran past the card edge, so on phones it sits on the dimmed gloop. */
+@media (max-width: 480px) { .mode-card { position: relative; } .mode-lock { position: absolute; left: 17px; top: 50%; margin: 0; color: var(--ui-text-primary); transform: translateY(-50%); } }
 
 .daily-result-subtitle { margin: -10px 0 0; color: var(--ui-text-secondary) !important; font: 800 18px/1.2 Nunito, sans-serif; }
 .daily-streak-flame { width: 56px; height: 74px; font-size: 0; --flame-tip: var(--ui-gold); --flame-base: var(--ui-streak); --flame-core: var(--ui-text-primary); }

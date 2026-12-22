@@ -66,7 +66,7 @@ export function traceAudioCall(t: number, kind: AudioTraceEntry['kind'], id: str
 
 export function initAudioOnFirstInput(): AudioGraph | null {
   if (graph) {
-    if (graph.context.state === 'suspended') { try { void graph.context.resume().catch(() => undefined); } catch { /* Input must proceed if audio cannot resume. */ } }
+    unlockAudio();
     return graph;
   }
   if (typeof AudioContext === 'undefined') return null;
@@ -112,11 +112,38 @@ export function initAudioOnFirstInput(): AudioGraph | null {
   limiter.connect(context.destination);
   graph = { context, master, sfxBus, musicBus, musicFilter, duckFilter, bedGain, layerGain, duckGain, musicStateGain, limiter, noiseBuffer };
   bindVisibility();
+  bindUnlock();
   applyAudioSettings();
-  try { void context.resume().catch(() => undefined); } catch { /* The gesture may not unlock audio in this browser. */ }
+  settle(() => context.resume());
   // Loading starts only after the user gesture has created the context.
   void loadSprite(context);
   return graph;
+}
+
+// Audio is optional: a refused or failed state change must never surface as an error or block input.
+function settle(change: () => Promise<void>): void {
+  try { void change().catch(() => undefined); } catch { /* The browser may refuse outside a gesture. */ }
+}
+
+let clockSample: { time: number; wall: number } | null = null;
+const STUCK_AFTER_MS = 500;
+
+/** Call from input handlers: resumes WebKit's 'suspended' and 'interrupted' states and restarts a frozen clock. */
+function unlockAudio(): void {
+  if (!graph) return;
+  const { context } = graph;
+  if (context.state === 'closed') return;
+  if (context.state !== 'running') { clockSample = null; settle(() => context.resume()); return; }
+  const wall = performance.now();
+  if (clockSample && context.currentTime === clockSample.time) {
+    if (wall - clockSample.wall < STUCK_AFTER_MS) return;
+    // WebKit can report 'running' after backgrounding while currentTime no longer moves.
+    settle(() => context.suspend());
+    settle(() => context.resume());
+    clockSample = null;
+    return;
+  }
+  clockSample = { time: context.currentTime, wall };
 }
 
 function bindVisibility(): void {
@@ -124,12 +151,23 @@ function bindVisibility(): void {
   visibilityBound = true;
   document.addEventListener('visibilitychange', () => {
     if (!graph) return;
-    if (document.hidden) void graph.context.suspend();
-    else void graph.context.resume();
+    const { context } = graph;
+    clockSample = null;
+    if (document.hidden) { settle(() => context.suspend()); return; }
+    settle(() => context.resume());
+    clockSample = { time: context.currentTime, wall: performance.now() };
   });
 }
 
+// WebKit does not unlock audio on a touch pointerdown, so retry when the same touch ends.
+function bindUnlock(): void {
+  if (typeof window === 'undefined') return;
+  for (const type of ['pointerup', 'touchend', 'click']) window.addEventListener(type, unlockAudio, { capture: true, passive: true });
+}
+
 export function claimVoice(source: AudioScheduledSourceNode, priority: VoicePriority = 'place', gain?: GainNode, startAt = scheduleAt(), stopAt = startAt + 0.01): boolean {
+  // spec-note: an interrupted context has a frozen clock, so queued cues would all sound at once on resume. 'suspended' is allowed: the first tap schedules while resume() is pending.
+  if ((graph?.context.state as string | undefined) === 'interrupted') return false;
   const at = scheduleAt();
   const overlapping = voices.filter((voice) => voice.startAt < stopAt && startAt < voice.stopAt);
   if (priority === 'pop') {

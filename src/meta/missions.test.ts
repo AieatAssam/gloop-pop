@@ -10,7 +10,7 @@ function withMission(save: ReturnType<typeof defaultSave>, id: string, progress 
  else save.missions.slots[0] = { id, pos: 0, progress, claimed: false, issued: '2026-10-25' };
  return save;
 }
-function state(mode: GameState['mode'] = 'classic'): GameState { const value = newGame(mode, 'missions-test').state; value.score=50_000; value.bestCombo=10; return value; }
+function state(mode: GameState['mode'] = 'classic'): GameState { const value = newGame(mode, 'missions-test').state; value.score=50_000; value.bestCombo=10; value.stats.placements=1; return value; }
 
 describe('mission meta rules', () => {
  it('skips Adventure missions while locked and only offers advstars6 when six stars remain', () => {
@@ -30,6 +30,10 @@ describe('mission meta rules', () => {
   for(const [id,amount] of Object.entries(expected)){const save=withMission(rollDay(defaultSave(),'2026-10-25'),id);const result=addMissionProgress(save,state(),events);expect(result.save.missions.slots.find((slot)=>slot.id===id)?.progress).toBe(amount);}
   for(const id of ['score3k','score10k','score20k','score50k']) {const zen=addMissionProgress(withMission(rollDay(defaultSave(),'2026-10-25'),id),state('zen'),events);expect(zen.save.missions.slots.find((slot)=>slot.id===id)?.progress).toBe(0);}
  });
+ it('does not count a run that ended before its first piece', () => {
+  const save=withMission(rollDay(defaultSave(),'2026-10-25'),'runs2'); const empty=state(); empty.stats.placements=0;
+  expect(addMissionProgress(save,empty,[{type:'gameOver',reason:'endRun'}]).save.missions.slots.find((slot)=>slot.id==='runs2')?.progress).toBe(0);
+ });
  it('emits the done notification only on the transition to complete', () => {
   const save=withMission(rollDay(defaultSave(),'2026-10-25'),'lines15',14); const events:GameEvent[]=[{type:'cleared',rows:[0],cols:[],cells:Array.from({length:8},(_,index)=>index),flavoursByCell:Array(8).fill(1)}];
   const first=addMissionProgress(save,state(),events); expect(first.done.map((mission)=>mission.id)).toEqual(['lines15']); expect(addMissionProgress(first.save,state(),events).done).toEqual([]);
@@ -43,5 +47,14 @@ describe('mission meta rules', () => {
  });
  it('returns the nearest mission at 80 percent without expiring unfinished work', () => {
   const save=withMission(rollDay(defaultSave(),'2026-10-25'),'lines15',13); expect(missionNearMiss(save)).toMatchObject({remaining:2,id:'lines15'});
+ });
+ it('survives and refills a dropped slot on the same day without giving back the free change', () => {
+  const save=rerollMission(rollDay(defaultSave(),'2026-10-25'),0,'2026-10-25'); const kept=save.missions.slots[0]!.id; Reflect.deleteProperty(save.missions.slots, 1);
+  expect(()=>addMissionProgress(save,state(),[{type:'dealt',tray:[]}])).not.toThrow();
+  const rolled=rollDay(save,'2026-10-25'); expect(rolled.missions.slots[0]?.id).toBe(kept); expect(rolled.missions.slots[1]).toBeDefined(); expect(rolled.missions.rerollDay).toBe('2026-10-25');
+ });
+ it('ignores a combo reached before the mission was issued', () => {
+  const save=withMission(rollDay(defaultSave(),'2026-10-25'),'combo10'); const result=addMissionProgress(save,state(),[{type:'placed',slot:0,piece:{defId:0,flavour:1},cells:[0],mergedInto:[]}]);
+  expect(result.save.missions.slots.find((slot)=>slot.id==='combo10')?.progress).toBe(0);
  });
 });

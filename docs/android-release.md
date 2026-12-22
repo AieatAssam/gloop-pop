@@ -4,11 +4,13 @@ Gloop Pop's Android app wraps the same Vite client in Capacitor. The web build r
 
 ## Requirements
 
-- Node.js 22 or newer and npm.
-- Android Studio Otter 2025.2.1 or newer, with Android SDK Platform 36 installed.
-- A device or emulator running Android 7.0 (API 24) or newer for runtime testing.
+- Node.js 24 or newer and npm.
+- Android Studio 2026.1.4 or newer, with Android SDK Platform 37 installed, and JDK 21.
+- A device or emulator running Android 8.0 (API 26) or newer for runtime testing.
 
-Capacitor core, Android and CLI are pinned to 8.6.0; the App plugin is 8.1.2. Capacitor 8 targets Android API 36 and requires Android Studio 2025.2.1 or newer. The generated project has `minSdkVersion = 24`. Android Studio supplies the required JDK; use its bundled runtime if building Gradle from a terminal. See the [Capacitor environment requirements](https://capacitorjs.com/docs/getting-started/environment-setup) and [Capacitor 8 Android upgrade notes](https://capacitorjs.com/docs/updating/8-0).
+Capacitor core, Android, CLI and iOS are pinned to 9.2.0; the App plugin is 9.0.3. The Android project uses Gradle 9.8.2, Android Gradle Plugin 9.4.1, `compileSdk`/`targetSdk` 37 and `minSdk` 26. Android Studio supplies the JDK; use its bundled runtime if building Gradle from a terminal. See the [Capacitor environment requirements](https://capacitorjs.com/docs/getting-started/environment-setup) and [Capacitor 9 upgrade notes](https://capacitorjs.com/docs/updating/9-0).
+
+System bar insets use the Capacitor 9 default (`insetsHandling: native`): the web layout reads `env(safe-area-inset-*)`. On WebView older than 140, the native layer pads the WebView around the cutout instead. `MainActivity` enables edge-to-edge, which the SystemBars plugin requires.
 
 ## Build and open
 
@@ -31,7 +33,7 @@ Both commands rebuild and sync the web assets first. The debug APK is written to
 
 ## App configuration
 
-The application ID is `net.aieat.gloop_pop`; changing it after publishing creates a different Android app. Phones run in portrait. Android 16 ignores the portrait lock on large screens (≥600 dp) for apps targeting API 36, so tablets and foldables may run in landscape and use the web build's wide layout (SG §15.2). The Android launcher icons and splash screen use the existing generated `public/icon-*.png` assets and the midnight theme background. Immersive mode hides the status and navigation bars; a swipe reveals them temporarily. The window draws behind display cutouts, while the web layout applies CSS safe-area insets to controls.
+The application ID is `net.aieat.gloop_pop`; changing it after publishing creates a different Android app. Phones run in portrait. Android 16 ignores the portrait lock on large screens (≥600 dp) for apps targeting API 36 or higher, so tablets and foldables may run in landscape and use the web build's wide layout (SG §15.2). The Android launcher icons and splash screen use the existing generated `public/icon-*.png` assets and the midnight theme background. Immersive mode hides the status and navigation bars; a swipe reveals them temporarily. The window draws behind display cutouts, while the web layout applies CSS safe-area insets to controls.
 
 The manifest declares `INTERNET` (Capacitor template, WebView) and `VIBRATE` (haptics through `navigator.vibrate`); both are normal permissions with no prompt. The game itself makes no network requests. Predictive back is enabled. Auto Backup includes the WebView storage that holds saves (`res/xml/data_extraction_rules.xml`, `backup_rules.xml`), so progress survives a reinstall or a new phone.
 
@@ -39,7 +41,7 @@ Sharing and links use a small local plugin, `GloopSharePlugin.java` (`GloopShare
 
 ## Manual device regression
 
-Before release, install a debug build on a physical Android device and an emulator. Cover at least API 24 and API 36, plus a device or emulator with a display cutout.
+Before release, install a debug build on a physical Android device and an emulator. Cover at least API 26 and API 37, a release (R8) build as well as a debug one, plus a device or emulator with a display cutout.
 
 - Confirm the branded splash and launcher icon appear, the game opens in portrait, and rotating the device does not switch to landscape.
 - Confirm status and navigation bars hide on launch and return transiently after a swipe. Check that top and bottom controls remain tappable and clear of the cutout and gesture areas.
@@ -54,7 +56,7 @@ These checks require Android Studio/device access and are not covered by `npm ru
 - [ ] Set a unique Play listing name, short and full descriptions, category, contact details, privacy policy URL if required, screenshots and feature graphic.
 - [ ] Upload a signed release AAB under `android/app/build/outputs/bundle/release/app-release.aab`; keep the upload key and passwords outside the repository. CI builds it signed (see below); a local `android:bundle` without the signing env vars stays unsigned.
 - [ ] Set a new `versionCode` for every upload and verify the `versionName` users will see.
-- [ ] Confirm the target SDK is API 36. Google Play currently requires API 36 or higher for new apps and updates; check the [current target API policy](https://support.google.com/googleplay/android-developer/answer/11926878) before each submission.
+- [ ] Confirm the target SDK is API 37. Google Play currently requires API 36 or higher for new apps and updates; check the [current target API policy](https://support.google.com/googleplay/android-developer/answer/11926878) before each submission.
 - [ ] Complete the app access, ads, content rating, target audience, data safety and permissions declarations to match the shipped build. The game has no accounts, ads, analytics or remote game service; review Android backup behavior and the privacy policy before completing Data safety.
 - [ ] Test the uploaded bundle in an internal testing track, including installation, startup, system Back, saves and portrait/fullscreen behavior.
 - [ ] If the developer account is subject to Google's new personal account rules, complete the required closed test before applying for production access. Check the [current testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465).

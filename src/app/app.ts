@@ -11,30 +11,30 @@ import { createDirector } from '../render/director';
 import { dispatchImmediately } from '../render/fx/hitStop';
 import { createPointerInput, pointerDropPoint } from '../input/pointer';
 import { attachKeyboard, gameKeysBlocked } from '../input/keyboard';
-import { createSession, runToResumeOnBoot } from './session';
+import { createSession, dailyRunToResume, runToResumeOnBoot } from './session';
 import { createGameUi } from '../ui/dom';
 import { createTopBar } from '../ui/topBar';
 import { S, formatNumber } from '../ui/strings';
 import { loadSave, saveNow, setSaveWritesDisabled } from '../platform/saveStore';
 import type { SaveV2 } from '../meta/saveSchema';
 import { recordAdventureRunStats, recordRun } from '../meta/stats';
-import { grantXp, rewardsForRun, totalXpForLevel, xpToNext } from '../meta/progression';
+import { grantXp, rewardsForRun, totalXpForLevel, xpBar, xpToNext } from '../meta/progression';
 import { summarizeRun } from '../meta/runSummary';
 import { createRouter } from './router';
-import { createHomeScreen } from '../ui/screens/home';
+import { createHomeScreen, tickHomeCountdown } from '../ui/screens/home';
 import { createStatsScreen } from '../ui/screens/stats';
 import { createToasts } from '../ui/toasts';
 import { onSaveVisibility } from '../platform/visibility';
-import type { Action, GameEvent, ModeId } from '../core/types';
+import type { Action, GameEvent, GameState, ModeId } from '../core/types';
 import type { Frame } from '../render/loop';
 import { setEquippedCosmetics, THEME_KEYS, type SkinId, type PopEffectId } from '../render/themes';
 import { createCollectionScreen } from '../ui/screens/collection';
 import { createAchievementsScreen } from '../ui/screens/achievements';
 import { grantAchievements } from '../meta/achievements';
 import { PIECES } from '../core/pieces';
-import { dayKeyFromMs, dayNumber, flavourForDay } from '../core/daily';
+import { dayKeyFromMs, dayNumber, flavourForDay, msToNextUtcMidnight } from '../core/daily';
 import { recordDaily } from '../meta/dailyRecord';
-import { streakMilestone, updateStreak } from '../meta/streak';
+import { settleStreak, streakMilestone, updateStreak } from '../meta/streak';
 import { addWeeklyProgress, claimWeeklyReward, WEEKLY_TARGETS } from '../meta/weeklyGoal';
 import { ACHIEVEMENTS, COUNTER_ACHIEVEMENTS, achievementProgress } from '../meta/achievements';
 import { WEEKLY_POOL, weekIndexFromMs } from '../core/weekly';
@@ -43,7 +43,7 @@ import { createDailyResultScreen } from '../ui/screens/dailyResult';
 import { buildDailyShareText } from '../core/shareText';
 import { shareText } from '../platform/share';
 import { shareImage } from '../platform/share';
-import { androidPlayBackAction, isAndroidRuntime, listenForAndroidBack, shareSiteUrl } from '../platform/native';
+import { androidPlayBackAction, isNativeRuntime, listenForAndroidBack, shareSiteUrl } from '../platform/native';
 type AdventureBundle = typeof import('../ui/adventureBundle');
 type ShareCardData = Parameters<typeof import('../render/shareCard').renderShareCard>[0];
 import { buildChallengeText, flavourName, parseChallenge } from '../core/shareText';
@@ -60,6 +60,7 @@ import { createTutorialBubble } from '../ui/tutorialBubble';
 import { createSettingsScreen } from '../ui/screens/settings';
 import { createHowToPlayScreen } from '../ui/screens/howToPlay';
 import { defaultSave } from '../meta/saveSchema';
+import { switchEndlessRun } from '../meta/parkedRuns';
 import { setColourBlindPatterns } from '../render/gloopRenderer';
 import { musicState } from '../audio/musicState';
 import { createCreditsScreen } from '../ui/screens/credits';
@@ -72,13 +73,13 @@ import { assistAvailable, dropStaleAdventureAttempt, recordLevelResult, unlockAd
 import { armBoosters, returnUnused, type BoosterSelection } from '../meta/boosters';
 import { createBoosterBar } from '../ui/boosterBar';
 import { adventureResultLabel, recordPendingAdventureResult } from './adventureResult';
-import { readSafeAreaInsets } from '../ui/safeArea';
+import { readSafeAreaInsets, watchSafeAreaInsets } from '../ui/safeArea';
 
 export async function bootApp(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#game'); const uiRoot = document.querySelector<HTMLElement>('#ui');
   if (!canvas || !uiRoot) throw new Error('Missing game surface.');
   const gameCanvas = canvas;
-  const query = new URLSearchParams(window.location.search); const debug = (!import.meta.env.PROD || !isAndroidRuntime()) && query.get('debug') === '1'; const veteranDemo = debug && query.get('save') === 'veteran';
+  const query = new URLSearchParams(window.location.search); const debug = (!import.meta.env.PROD || !isNativeRuntime()) && query.get('debug') === '1'; const veteranDemo = debug && query.get('save') === 'veteran';
   const dbg = debug ? await import('./debugTools') : null;
   const audioTrace = dbg?.startAudioTrace();
   // spec-note: The level bot is development-only, even for debug URLs, so it never ships in the production bundle.
@@ -87,6 +88,7 @@ export async function bootApp(): Promise<void> {
   let save = veteranDemo && dbg ? dbg.veteranSaveState() : loadSave(); save = rollDay(save, dayKeyFromMs(Date.now()));
   if (debug && dbg) save = dbg.seedMegaPlainSave(save, query);
   if (debug && dbg) save = dbg.debugMissionSave(save, query, dayKeyFromMs(Date.now()));
+  if (save.inProgress === null) save = switchEndlessRun(save, 'classic');
   const savedRun = runToResumeOnBoot(save.inProgress);
   const tutorialSave = dbg?.debugTutorialState(save, query) ?? save;
   if (tutorialSave !== save) { save = tutorialSave; saveNow(save); }
@@ -112,12 +114,12 @@ export async function bootApp(): Promise<void> {
   if (debugAdventure) session = createSession({ state: debugAdventure, best: session.best });
   canvas.setAttribute('aria-label', `${S.logo}. ${S.howToControls}`);
   updateCanvasAria();
-  let runBest = session.best; let runStartedAt = performance.now(); let pauseStartedAt = 0; let runReward = { xp: 0, coins: 0, progress: 0, progressMax: xpToNext(save.profile.level), currentLevel: save.profile.level, level: undefined as number | undefined };
+  let runBest = session.best; let runStartedAt = performance.now(); let pauseStartedAt = 0; let runReward = { xp: 0, coins: 0, ...xpBar(save.profile), level: undefined as number | undefined }; let freezeEarned = false;
   const initialScreen = debug && ['adventure-map', 'adventure-map-end', 'level-card'].includes(adventureDemo) ? 'adventure' : debug && ['missions', 'missions-done'].includes(adventureDemo) ? 'home' : 'play';
-  const router = createRouter(initialScreen); const surface = createCanvasSurface(canvas); const background = createBackground(save.equipped.theme as keyof typeof PALETTE.theme); const view = createBoardView(); const director = createDirector();
+  const router = createRouter(initialScreen); const surface = createCanvasSurface(canvas); const background = createBackground(save.equipped.theme as keyof typeof PALETTE.theme); const view = createBoardView(); const director = createDirector(); director.motionFrom((cell) => view.bodyAt(cell));
   setColourBlindPatterns(save.settings.cbPatterns);
   let backgroundTheme = save.equipped.theme; const ui = createGameUi(uiRoot); const toast = createToasts(uiRoot); const homeHost = document.createElement('div'); uiRoot.append(homeHost);
-  let paused = false; let pauseLayer: 'none' | 'menu' | 'confirmation' = 'none'; let resumePausedRun = (): void => undefined; let shownScore = 0; let shownStatus = ''; let runRecorded = false; let adventureRecorded = false; let adventureReward = { xp: 0, coins: 0, progress: 0, progressMax: 0 }; let adventureChapterRewards = { chapterDone: false, chapterAllStars: false, chapter: 1 }; let adventureStreakReset = false; let countedDailyThisRun = false; let comboLostAt = -1; let layout: Layout = computeLayout(window.innerWidth, window.innerHeight, {}, Boolean(session.state.goals || session.state.adventure)); let renderElapsed = 0; let gameOverAt = -1; let saveTimer = 0; let runEvents: GameEvent[] = []; let closeCall = false;
+  let paused = false; let pauseLayer: 'none' | 'menu' | 'confirmation' = 'none'; let resumePausedRun = (): void => undefined; let settingsFromPause: typeof session | undefined; let shownScore = 0; let shownStatus = ''; let runRecorded = false; let adventureRecorded = false; let adventureReward = { xp: 0, coins: 0, progress: 0, progressMax: 0 }; let adventureChapterRewards = { chapterDone: false, chapterAllStars: false, chapter: 1 }; let adventureStreakReset = false; let countedDailyThisRun = false; let comboLostAt = -1; let layout: Layout = computeLayout(window.innerWidth, window.innerHeight, {}, Boolean(session.state.goals || session.state.adventure)); let renderElapsed = 0; let gameOverAt = -1; let saveTimer = 0; let runEvents: GameEvent[] = []; let closeCall = false;
   let lastAdventureMoves = session.state.adventure?.movesLeft ?? -1; let adventureMovesChangedAt = -1;
   let tutorialActive = !debugLevelState && (beginTutorial || savedRun?.mode === 'tutorial' || (!save.tutorialDone && save.ui.seenTips.includes('tutorialStep4Pending'))); let tutorialStep = tutorialActive ? (session.state.mode === 'tutorial' ? Math.min(3, session.state.traysDealt) : 4) : 0; let tutorialTouched = false; let tutorialBubbleText = ''; let tutorialBubbleUntil = -1; let tutorialTipForGameOver = false;
   let candyFlameUntil = -1; let candyFlameFlavour = 1; let discoveryCoins = 0;
@@ -145,9 +147,11 @@ export async function bootApp(): Promise<void> {
   const live = document.createElement('div'); live.className = 'sr-only'; live.setAttribute('aria-live', 'polite'); live.setAttribute('aria-atomic', 'true'); uiRoot.append(live);
   const controlsHint = document.createElement('div'); controlsHint.className = 'controls-hint'; controlsHint.textContent = S.controlsHint; controlsHint.hidden = save.ui.runsFinished >= 3; uiRoot.append(controlsHint);
   const tutorialBubble = createTutorialBubble(skipTutorial); if (tutorialActive) uiRoot.append(tutorialBubble.element);
-  let audioStarted = false;
+  let audioStarted = false; let activeDay = dayKeyFromMs(Date.now());
   let lastAudioInputAt = performance.now(); let audioComboLostAt: number | undefined; let lastMusicState: ReturnType<typeof musicState> | undefined; let musicGameRef = session.state; let fittingPieces = session.state.tray.filter((piece) => piece !== null && fitsAnywhere(session.state.board, piece.defId)).length;
   const enableAudio = (): void => { initAudioOnFirstInput(); if (!audioStarted && router.current === 'play') { startMusic(); audioStarted = true; } };
+  // spec-note: building the audio graph can take over half a second, which would freeze the first squeeze. The app builds it shortly after start, before a finger is likely to be down; it stays silent until the first touch. The website still waits for a touch, as browsers ask.
+  if (isNativeRuntime()) window.setTimeout(initAudioOnFirstInput, 700);
   uiRoot.addEventListener('click', (event) => { const button = (event.target as Element | null)?.closest('button'); if (!button || button === topBar.muteButton) return; enableAudio(); if (button.getAttribute('role') === 'switch') { if (button.getAttribute('aria-checked') === 'true') sfx.toggleOn(); return; } sfx.uiTap(); });
   window.addEventListener('pointerdown', () => { lastAudioInputAt = performance.now(); enableAudio(); });
   const pointer = createPointerInput(view, () => layout, () => session.state, (slot, row, col) => apply({ type: 'place', slot: slot as 0 | 1 | 2, row, col }));
@@ -183,7 +187,7 @@ export async function bootApp(): Promise<void> {
   }
   const boosterBar = createBoosterBar((id) => { if (id === 'shuffle') pointer.cancel(); apply({ type: 'booster', id }); }); uiRoot.append(boosterBar.element);
   boosterBar.update(session.state, layout);
-  const keyboard = attachKeyboard(view, () => layout, () => session.state, (slot, row, col) => apply({ type: 'place', slot: slot as 0 | 1 | 2, row, col }), () => pointer.cancel(), () => { if (router.current === 'play') showPause(); else router.back(); }, () => sfx.snapTick(), (id) => { if (id === 'shuffle') pointer.cancel(); apply({ type: 'booster', id }); });
+  const keyboard = attachKeyboard(view, () => layout, () => session.state, (slot, row, col) => { pointer.cancel(); apply({ type: 'place', slot: slot as 0 | 1 | 2, row, col }); }, () => pointer.cancel(), () => { if (router.current === 'play') showPause(); else router.back(); }, () => sfx.snapTick(), (id) => { if (id === 'shuffle') pointer.cancel(); apply({ type: 'booster', id }); }, boardActive);
   // spec-note: Android back closes a confirmation before the pause menu, resumes from pause, and exits from Home.
   listenForAndroidBack(() => {
     if (adventureCardState()) { closeAdventureCard(); return false; }
@@ -204,16 +208,24 @@ export async function bootApp(): Promise<void> {
     boosterBar.update(session.state, layout);
     topBar.element.style.left = `${layout.column.x}px`; topBar.element.style.width = `${layout.column.width}px`; topBar.element.style.top = `${layout.topBar.y}px`; topBar.element.style.height = `${layout.topBar.height}px`;
   };
-  resize(); window.addEventListener('resize', resize, { passive: true });
-  canvas.addEventListener('pointerdown', (event) => { lastAudioInputAt = performance.now(); enableAudio(); if (router.current !== 'play' || paused || session.state.status !== 'playing') return; const hadDrag = pointer.drag !== undefined; canvas.setPointerCapture(event.pointerId); pointer.pointerDown(event.offsetX, event.offsetY, event.pointerType); if (!hadDrag && pointer.drag) { sfx.pickUp(); vibrate('pick', save.settings.haptics); if (tutorialActive) { tutorialTouched = true; tutorialBubbleText = ''; tutorialBubble.setText(''); } } });
-  canvas.addEventListener('pointermove', (event) => { if (router.current === 'play' && session.state.status === 'playing') pointer.pointerMove(event.offsetX, event.offsetY, event.pointerType); });
-  canvas.addEventListener('pointerup', (event) => { if (router.current !== 'play' || paused || session.state.status !== 'playing') return; pointer.pointerUp(event.offsetX, event.offsetY, event.pointerType); if (pointer.returning) sfx.returnToTray(); });
-  canvas.addEventListener('pointercancel', () => pointer.cancel());
+  resize();
+  watchSafeAreaInsets(resize);
+  window.addEventListener('resize', () => {
+    const { width, height } = surface; resize(); if (surface.width === width && surface.height === height) return;
+    pointer.cancel(); // A rotated iPad moves the board away from a held piece. The Adventure map lays itself out again.
+  }, { passive: true });
+  // spec-note: a finger on the board squeezes the gloop under it. It is only a toy: it never changes the board, the score or the save.
+  const letGo = (id: number): boolean => { const cells = view.letGo(id); if (!cells) return false; sfx.squish({ cells, release: true }); vibrate('snap', save.settings.haptics); return true; };
+  canvas.addEventListener('pointerdown', (event) => { lastAudioInputAt = performance.now(); enableAudio(); if (router.current !== 'play' || paused || session.state.status !== 'playing') return; const hadDrag = pointer.drag !== undefined; canvas.setPointerCapture(event.pointerId); if (!hadDrag && view.slotAt(event.offsetX, event.offsetY, layout, session.state) < 0) { const cells = view.press(event.pointerId, event.offsetX, event.offsetY, layout); if (cells) { sfx.squish({ cells }); vibrate('squish', save.settings.haptics); } return; } pointer.pointerDown(event.offsetX, event.offsetY, event.pointerType, event.pointerId); if (!hadDrag && pointer.drag) { sfx.pickUp(); vibrate('pick', save.settings.haptics); if (tutorialActive) { tutorialTouched = true; tutorialBubbleText = ''; tutorialBubble.setText(''); } } });
+  canvas.addEventListener('pointermove', (event) => { if (router.current === 'play' && session.state.status === 'playing' && !view.pull(event.pointerId, event.offsetX, event.offsetY, layout)) pointer.pointerMove(event.offsetX, event.offsetY, event.pointerType, event.pointerId); });
+  canvas.addEventListener('pointerup', (event) => { if (letGo(event.pointerId)) return; if (router.current !== 'play' || paused || session.state.status !== 'playing') return; const wasReturning = pointer.returning; pointer.pointerUp(event.offsetX, event.offsetY, event.pointerType, event.pointerId); if (pointer.returning && pointer.returning !== wasReturning) sfx.returnToTray(); });
+  canvas.addEventListener('pointercancel', (event) => { view.letGo(event.pointerId); pointer.cancel(event.pointerId); });
+  canvas.addEventListener('lostpointercapture', (event) => { view.letGo(event.pointerId); pointer.cancel(event.pointerId); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && router.current === 'play' && !paused && session.state.status === 'playing') showPause(); });
   window.addEventListener('keydown', (event) => {
     lastAudioInputAt = performance.now(); enableAudio();
     if (gameKeysBlocked(event)) return;
-    if (['1', '2', '3'].includes(event.key)) { sfx.pickUp(); vibrate('pick', save.settings.haptics); }
+    if (['1', '2', '3'].includes(event.key) && boardActive()) { sfx.pickUp(); vibrate('pick', save.settings.haptics); }
     if (event.key.toLowerCase() === 'm') { save.settings.muted = !save.settings.muted; setMasterMuted(save.settings.muted); topBar.muteButton.setAttribute('aria-label', save.settings.muted ? S.unmute : S.mute); persist(true); }
     if (session.state.status === 'over' && router.current === 'play' && [' ', 'Enter', 'r', 'R'].includes(event.key)) {
       const focusedButton = event.target instanceof Element && Boolean(event.target.closest('.adventure-result-panel button'));
@@ -227,7 +239,7 @@ export async function bootApp(): Promise<void> {
     }
   });
   onSaveVisibility(() => { window.clearTimeout(saveTimer); persist(true); });
-  router.subscribe((screen) => { if (screen !== 'play') toast.clear(); renderScreen(screen); }); renderScreen(initialScreen); if (debug && adventureDemo === 'level-card') void showAdventureCard(requestedLevel, true); if (debug && adventurePlayDemo) { gameOverAt = session.state.status === 'over' ? renderElapsed : -1; shownStatus = ''; } if (debug && session.state.adventure?.result) finishAdventure(); persist(true);
+  router.subscribe((screen) => { pointer.cancel(); view.letGo(); if (screen !== 'play' && !(screen === 'dailyResult' && countedDailyThisRun)) toast.clear(); renderScreen(screen); }); renderScreen(initialScreen); if (debug && adventureDemo === 'level-card') void showAdventureCard(requestedLevel, true); if (debug && adventurePlayDemo) { gameOverAt = session.state.status === 'over' ? renderElapsed : -1; shownStatus = ''; } if (debug && session.state.adventure?.result) finishAdventure(); startDay(activeDay); persist(true);
   let currentFrame: Readonly<Frame> = { realDt: 0, worldDt: 0, boardDt: 0, realNow: 0, worldNow: 0, boardNow: 0 };
   const renderLoop = startRenderLoop((frame) => {
     currentFrame = frame;
@@ -240,7 +252,7 @@ export async function bootApp(): Promise<void> {
     if (demoThemes) background.setTheme(THEME_KEYS[Math.floor(frame.worldNow / 2400) % THEME_KEYS.length]!, frame.worldNow);
     else if (backgroundTheme !== save.equipped.theme) { backgroundTheme = save.equipped.theme; background.setTheme(backgroundTheme as keyof typeof PALETTE.theme, frame.worldNow); }
     const ctx = surface.context; ctx.setTransform(surface.dpr, 0, 0, surface.dpr, 0, 0); ctx.save(); background.draw(ctx, frame.worldNow, layout, session.state.stage); ctx.restore(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    const today = dayKeyFromMs(Date.now()); const pill = session.state.adventure ? S.levelText(session.state.adventure.level) : save.daily.records[today] ? S.dailyPillDone : save.streak.current >= 2 && new Date().getUTCHours() >= 18 ? S.dailyKeepStreak(dayNumber(today), save.streak.current) : S.daily(dayNumber(today)); if (topBar.dailyPill.textContent !== pill) topBar.dailyPill.textContent = pill; (topBar.dailyPill as HTMLButtonElement).disabled = Boolean(session.state.adventure);
+    const today = dayKeyFromMs(Date.now()); if (today !== activeDay) startDay(today); tickDailyCountdown(); const pill = session.state.adventure ? S.levelText(session.state.adventure.level) : save.daily.records[today] ? S.dailyPillDone : save.streak.current >= 2 && new Date().getUTCHours() >= 18 ? S.dailyKeepStreak(dayNumber(today), save.streak.current) : S.daily(dayNumber(today)); if (topBar.dailyPill.textContent !== pill) topBar.dailyPill.textContent = pill; (topBar.dailyPill as HTMLButtonElement).disabled = Boolean(session.state.adventure);
     // Design §23.9: the Daily is offered after the tutorial and the first Classic run, never before.
     const isPlay = router.current === 'play';
     const activeBoosters = session.state.adventure?.boosters; boosterBar.element.hidden = !isPlay || paused || session.state.status !== 'playing' || !activeBoosters || activeBoosters.shuffle === 'none' && activeBoosters.pop === 'none';
@@ -259,6 +271,7 @@ export async function bootApp(): Promise<void> {
       if (goalCrossingAt < 0 && goalCrossingTarget >= 0 && shownScore >= goalCrossingTarget) { goalCrossingAt = frame.realNow; goalCrossingWorldAt = frame.worldNow; if (!goalCrossingCuePlayed) { sfx.coinTick({ count: 1, gainDb: -6 }); vibrate('goal', save.settings.haptics); goalCrossingCuePlayed = true; } }
       const holdGoalFeedback = debug && query.get('demo') === 'target-hit' && query.get('hold') !== '0';
       drawGoalStrip(ctx, layout, session.state, shownScore, frame.realNow, { target: goalCrossingTarget, coins: goalCrossingCoins, at: goalCrossingAt, worldAt: goalCrossingWorldAt, hold: holdGoalFeedback }, miniDoneAt, miniDoneWorldAt, frame.worldNow, reduced);
+      ctx.save(); ctx.translate(shake.x * shakeScale, shake.y * shakeScale); view.drawHeld(ctx); ctx.restore();
       if (tutorialActive && tutorialStep < 4 && !tutorialTouched) { const target = tutorialStep === 1 ? { row: 6, col: 6, width: 2 } : tutorialStep === 2 ? { row: 6, col: 3, width: 1 } : { row: 4, col: 6, width: 2 }; const cells = tutorialStep === 2 ? [[0, 0], [1, 0]] as const : [[0, 0], [0, 1]] as const; const hand = tutorialHandPoints(layout.board, layout.tray, layout.cellSize, target.row, target.col, target.width); drawGhostHand(ctx, elapsedMs, hand.from, hand.to, layout.cellSize, cells); }
       if (debug && dbg && query.get('overlay') !== '0') {
         const adventure = session.state.adventure; const levelDef = adventure && loadedAdventureLevels?.[adventure.level - 1];
@@ -276,8 +289,8 @@ export async function bootApp(): Promise<void> {
     if (action.type === 'booster' && action.id === 'shuffle') pointer.cancel();
     if (action.type === 'place' && !shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion())) renderLoop.requestSlowMo(renderLoop.timeScale, 0, 0, 60);
     const filledBeforeResolve = action.type === 'place' ? session.state.board.filter((cell) => cell > 0).length + (PIECES[session.state.tray[action.slot]?.defId ?? -1]?.cells.length ?? 0) : 0;
-    const scoreBefore = session.state.score; const pendingScoreFrom = shownScore; const events = action.type === 'place' ? dispatchImmediately(() => renderLoop.endNow(), () => session.dispatch(action)) : session.dispatch(action); const scoreDelta = session.state.score - scoreBefore; if (events.some((event) => event.type === 'cleared' || event.type === 'popped' || event.type === 'allClear' || event.type === 'gameOver')) live.textContent = `${S.score} ${formatNumber(session.state.score)}${adventureResultLabel(session.state) ? ` · ${adventureResultLabel(session.state)}` : session.state.status === 'over' ? ` · ${S.noRoom}` : ''}`; if (action.type === 'place' && tutorialActive && events.some((event) => event.type === 'placed')) advanceTutorial(); if (action.type === 'place' && filledBeforeResolve >= 52 && events.some((event) => event.type === 'cleared')) closeCall = true; runEvents.push(...events);
-    updateCanvasAria(); const missionProgress = addMissionProgress(save, session.state, events); save = missionProgress.save; for (const mission of missionProgress.done) toast.show(S.missionDoneToast(S.missionText(mission.id)), 'gold');
+    const bestComboBefore = session.state.bestCombo; const scoreBefore = session.state.score; const pendingScoreFrom = shownScore; const events = action.type === 'place' ? dispatchImmediately(() => renderLoop.endNow(), () => session.dispatch(action)) : session.dispatch(action); const scoreDelta = session.state.score - scoreBefore; const resolvedState = session.state; if (events.some((event) => event.type === 'cleared' || event.type === 'popped' || event.type === 'allClear' || event.type === 'gameOver')) live.textContent = `${S.score} ${formatNumber(session.state.score)}${adventureResultLabel(session.state) ? ` · ${adventureResultLabel(session.state)}` : session.state.status === 'over' && session.state.mode !== 'zen' ? ` · ${S.noRoom}` : ''}`; if (action.type === 'place' && tutorialActive && resolvedState.mode === 'tutorial' && events.some((event) => event.type === 'placed')) advanceTutorial(); if (action.type === 'place' && filledBeforeResolve >= 52 && events.some((event) => event.type === 'cleared')) closeCall = true; runEvents.push(...events);
+    updateCanvasAria(); const missionProgress = addMissionProgress(save, resolvedState, events); save = missionProgress.save; for (const mission of missionProgress.done) toast.show(S.missionDoneToast(S.missionText(mission.id)), 'gold');
     if (events.some((event) => event.type === 'boosterUsed')) vibrate('booster', save.settings.haptics);
     boosterBar.update(session.state, layout);
     const crossings = events.filter((event) => event.type === 'targetReached'); if (crossings.length) { const last = crossings[crossings.length - 1]!; if (last.type === 'targetReached') { goalCrossingTarget = last.target; goalCrossingCoins = crossings.length * 5; goalCrossingAt = -1; goalCrossingWorldAt = -1; goalCrossingCuePlayed = false; } }
@@ -289,7 +302,7 @@ export async function bootApp(): Promise<void> {
     if (events.length) { const passedBest = runBest > 0 && scoreBefore <= runBest && session.state.score > runBest; const placedForLand = events.find((event) => event.type === 'placed'); const lineCountNow = events.reduce((sum, event) => sum + (event.type === 'cleared' ? event.rows.length + event.cols.length : 0), 0); const popSizeNow = events.reduce((size, event) => event.type === 'popped' ? Math.max(size, ...event.gloops.map((gloop) => gloop.size)) : size, 0); const discoveries = detectFirsts(events, save.firsts); const moment = firstMomentInfo(discoveries); if (scoreDelta > 0 && action.type === 'place') { scoreAnimFrom = pendingScoreFrom; scoreAnimStart = Number.POSITIVE_INFINITY; const scoreEvent = events.find((event) => event.type === 'scored'); scoreAnimPoints = scoreEvent?.type === 'scored' ? scoreEvent.points : scoreDelta; scoreAnimDuration = Math.min(600, 150 + scoreAnimPoints / 10); } const startScoreCountUp = (): void => { if (scoreDelta <= 0) return; scoreAnimFrom = pendingScoreFrom; scoreAnimStart = renderElapsed; const scoreEvent = events.find((event) => event.type === 'scored'); scoreAnimPoints = scoreEvent?.type === 'scored' ? scoreEvent.points : scoreDelta; scoreAnimDuration = Math.min(600, 150 + scoreAnimPoints / 10); if (scoreAnimPoints >= 1000) scoreSparkleAt = scoreAnimStart + scoreAnimDuration; }; const audioPlan = planMove(events, { combo: session.state.combo, newBest: passedBest }); playGameEvents(events.filter((event) => event.type === 'dealt' || event.type === 'stuck' || event.type === 'rescued' || event.type === 'gameOver' || event.type === 'zenShake'), { combo: session.state.combo }); director.receive(events, currentFrame.boardNow, reduced, session.state, layout, currentFrame.worldNow, (at, duration) => renderLoop.scheduleHitStop(at, duration), () => { onLand(audioPlan); if (placedForLand?.type === 'placed') vibrate('place', save.settings.haptics); if (lineCountNow === 0 && popSizeNow === 0) startScoreCountUp(); if (lineCountNow === 0 && popSizeNow === 0 && passedBest) { director.banner(S.newBest, currentFrame.worldNow, 0, 0, 40); triggerSlowMo(reduced); } }, () => { onImpact(audioPlan); if (scoreDelta > 0) startScoreCountUp(); const lineEvent: Parameters<typeof vibrate>[0] = lineCountNow >= 4 ? 'line4' : lineCountNow === 3 ? 'line3' : lineCountNow === 2 ? 'line2' : 'line1'; const tier = session.state.combo >= 12 ? 4 : session.state.combo >= 8 ? 3 : session.state.combo >= 5 ? 2 : session.state.combo >= 3 ? 1 : 0; if (lineCountNow > 0) vibrate(lineEvent, save.settings.haptics, addComboTicks(hapticPattern(lineEvent), tier)); if (passedBest) { director.banner(S.newBest, currentFrame.worldNow, 0, 0, 40); triggerSlowMo(reduced); } }, moment.text, moment.coins, currentFrame.realNow, (popTier) => { onPopFirst(audioPlan, popTier); vibrate(popTier, save.settings.haptics); }, (kind) => { onClimax(audioPlan, kind); if (kind === 'huge') vibrate('huge', save.settings.haptics, [20]); else if (kind === 'mega') { vibrate('mega', save.settings.haptics, [20, 50, 20, 50, 20]); triggerSlowMo(reduced); } else { vibrate('allClear', save.settings.haptics); triggerSlowMo(reduced); } }, pointer.placementOrigin, (order, popTier, last) => onBurst(audioPlan, order, popTier, last)); view.receive(events, currentFrame.boardNow, session.state, currentFrame.worldNow, pointer.placementOrigin, reduced, layout); pointer.placementOrigin = undefined; if (action.type === 'place' && events.some((event) => event.type === 'stuck')) { vibrate('stuck', save.settings.haptics); if (!reduced) renderLoop.requestSlowMo(0.4, 60, 240, 150); }
       const scored = events.find((event) => event.type === 'scored'); if (scored?.type === 'scored' && scored.points >= 2000) candyFlameUntil = renderElapsed + 1500;
       if (!newBestShown && runBest > 0 && scoreBefore <= runBest && session.state.score > runBest) { newBestShown = true; newBestAt = renderElapsed; }
-      const clearedForFlame = events.find((event) => event.type === 'cleared'); if (clearedForFlame?.type === 'cleared' && clearedForFlame.flavoursByCell.length) candyFlameFlavour = clearedForFlame.flavoursByCell[clearedForFlame.flavoursByCell.length - 1] ?? candyFlameFlavour;
+      const clearedForFlame = events.find((event) => event.type === 'cleared'); if (clearedForFlame?.type === 'cleared') candyFlameFlavour = [...clearedForFlame.flavoursByCell].reverse().find((value) => value >= 1 && value <= 7) ?? candyFlameFlavour; // Sugar cubes (8, 9) have no flavour.
       const poppedGroup = events.find((event) => event.type === 'popped')?.type === 'popped' ? events.find((event) => event.type === 'popped') : undefined;
       if (poppedGroup?.type === 'popped' && poppedGroup.gloops.length) candyFlameFlavour = poppedGroup.gloops[poppedGroup.gloops.length - 1]!.flavour;
       if (events.some((event) => event.type === 'cleared')) background.react(events.some((event) => event.type === 'allClear') ? 'allClear' : poppedGroup?.type === 'popped' && poppedGroup.gloops.some((gloop) => gloop.size >= 24) ? 'mega' : poppedGroup?.type === 'popped' && poppedGroup.gloops.some((gloop) => gloop.size >= 15) ? 'huge' : poppedGroup?.type === 'popped' && poppedGroup.gloops.some((gloop) => gloop.size >= 8) ? 'big' : session.state.combo >= 12 ? 'tier4' : session.state.combo >= 5 ? 'combo' : 'clear', renderElapsed, candyFlameFlavour);
@@ -298,9 +311,9 @@ export async function bootApp(): Promise<void> {
       for (const discovery of discoveries) { save.firsts[discovery.key] = true; save.profile.coins += discovery.coins; save.profile.coinsEarned += discovery.coins; discoveryCoins += discovery.coins; }
       // spec-note: simultaneous firsts share the strongest centre-stack label; all earned coin bonuses stay in its coin row.
     }
-    if (activeChallenge && scoreBefore <= activeChallenge.score && session.state.score > activeChallenge.score) { challengeBeaten = true; toast.show(S.youBeatFriend); director.banner(S.youBeatFriend, currentFrame.worldNow, 0, 0, 40); }
-    const claimedBefore = save.weekly.claimed; save = addWeeklyProgress(save, session.state, events, weekIndexFromMs(Date.now())); save = claimWeeklyReward(save);
-    if (!claimedBefore && save.weekly.claimed) toast.show(S.weeklyDone);
+    if (activeChallenge && (session.state.mode === 'classic' || session.state.mode === 'expert') && scoreBefore <= activeChallenge.score && session.state.score > activeChallenge.score) { challengeBeaten = true; toast.show(S.youBeatFriend); director.banner(S.youBeatFriend, currentFrame.worldNow, 0, 0, 40); }
+    save = addWeeklyProgress(save, resolvedState, events, weekIndexFromMs(Date.now()), bestComboBefore); const starsBefore = save.profile.stars; const weekly = claimWeeklyReward(save);
+    if (weekly.save !== save) { save = weekly.save; toast.show(S.weeklyDone); if (weekly.levels.length) sfx.levelUp(); announceProgress(weekly.levels, weekly.unlocked, starsBefore); }
     for (const event of events) if (event.type === 'popped') save.achievements.bigPopCount = (save.achievements.bigPopCount ?? 0) + event.gloops.filter((gloop) => gloop.size >= 8).length;
     checkLiveAchievements();
     for (const event of events) { if (event.type === 'comboLost' && event.combo >= 2) { comboLostAt = renderElapsed; flameBreakAt = renderElapsed; audioComboLostAt = performance.now() / 1000; } if (event.type === 'comboUp') comboPulseAt = renderElapsed; }
@@ -326,10 +339,12 @@ export async function bootApp(): Promise<void> {
       tutorialTouched = false; persist(true); return;
     }
   }
-  function start(mode: ModeId): void {
-    const savedForMode = mode === 'daily' ? save.dailyInProgress : save.inProgress?.mode === mode ? save.inProgress : null;
-    const resume = session.state.mode === mode && session.state.status === 'playing';
-    if (!resume) { runBest = bestFor(save, mode); session = createSession({ state: savedForMode, best: runBest, mode, goals: save.tutorialDone || debug }); resetRun(); countedDailyThisRun = false; updateCanvasAria(); resize(); }
+  function start(mode: ModeId, practiceDay?: string): void {
+    // spec-note: An unfinished tutorial is the Classic run of a new player, so Classic continues it, or begins it again if another mode took its save slot.
+    const matches = (run: GameState | null): boolean => run !== null && (run.mode === mode || (mode === 'classic' && run.mode === 'tutorial' && !save.tutorialDone));
+    const dailyKey = practiceDay ?? dayKeyFromMs(Date.now()); const resumable = (run: GameState | null): GameState | null => mode === 'daily' ? dailyRunToResume(run, save.daily.records, dailyKey) : matches(run) ? run : null;
+    const resume = session.state.status === 'playing' && resumable(session.state) !== null;
+    if (!resume) { save = switchEndlessRun(save, mode); const savedForMode = resumable(mode === 'daily' ? save.dailyInProgress : save.inProgress) ?? (mode === 'classic' && !save.tutorialDone && (!debug || runDebugTutorial) ? tutorialGame(1) : null); runBest = bestFor(save, mode); session = createSession({ state: savedForMode, best: runBest, mode, goals: save.tutorialDone || debug, dailyKey }); resetRun(); updateCanvasAria(); resize(); }
     else if (pauseStartedAt > 0) { runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; }
     paused = false; setAudioPaused(false); if (audioStarted) startMusic(); ui.hide(); router.open('play'); persist(false);
   }
@@ -339,7 +354,8 @@ export async function bootApp(): Promise<void> {
     await withLevels(({ LEVELS, createLevelCard }) => { const def = LEVELS[level - 1]; if (!def) return;
     cardClosing = false; const entry = { gloopScreen: router.current, adventureCard: true, fromMap };
     if (fromMap) history.pushState(entry, ''); else history.replaceState(entry, '');
-    const card = createLevelCard(def, { play: (selection, assist) => { if (adventureCardState()) router.replace('play'); void toAdventure(level, selection, assist); }, back: closeAdventureCard, bought: (name, nextSave) => { save = nextSave; toast.show(S.boosterBought(name), 'coin'); saveNow(save); sfx.coinTick({ count: 3 }); } }, { save, streak: save.adventure.winStreak, lossRun: save.adventure.levels[String(level)]?.lossRun ?? 0 });
+    const attempt = dropStaleAdventureAttempt(save, def).save.adventure.inProgress;
+    const card = createLevelCard(def, { play: (selection, assist) => { if (adventureCardState()) router.replace('play'); void toAdventure(level, selection, assist); }, back: closeAdventureCard, bought: (name, nextSave) => { save = nextSave; toast.show(S.boosterBought(name), 'coin'); saveNow(save); sfx.coinTick({ count: 3 }); } }, { save, streak: save.adventure.winStreak, lossRun: save.adventure.levels[String(level)]?.lossRun ?? 0, pausedMoves: attempt?.adventure?.level === level ? attempt.adventure.movesLeft : undefined });
     homeHost.querySelector('.adventure-modal-shade')?.remove(); if (fromMap) homeHost.append(card); else homeHost.replaceChildren(card);
     });
   }
@@ -365,7 +381,7 @@ export async function bootApp(): Promise<void> {
     const assistMoves = !resumed && assist && assistAvailable(save, level) ? 5 : 0;
     const built = resumed ? null : newAdventureGame(def, { bonusMoves: armed.bonusMoves + assistMoves, boosters: armed.armed, freeShuffle: armed.freeShuffle });
     session = createSession({ state: resumed ?? built!.state, best: 0, mode: 'adventure', goals: false });
-    save.adventure.inProgress = session.state; save.inProgress = null; adventureRecorded = false; adventureReward = { xp: 0, coins: 0, progress: 0, progressMax: 0 };
+    save.adventure.inProgress = session.state; adventureRecorded = false; adventureReward = { xp: 0, coins: 0, progress: 0, progressMax: 0 };
     runBest = 0; resetRun(); runEvents = built ? [...built.events] : []; lastAdventureMoves = session.state.adventure?.movesLeft ?? -1; updateCanvasAria(); resize();
     if (prior) save.adventure.levels[String(level)] = prior;
     homeHost.replaceChildren(); router.open('play'); ui.hide(); persist(true);
@@ -379,28 +395,69 @@ export async function bootApp(): Promise<void> {
     const outcome = session.state.adventure.result;
     adventureStreakReset = !outcome.won && save.adventure.winStreak > 0 && session.state.adventure.level === save.adventure.frontier;
     save = rollDay(save, dayKeyFromMs(Date.now()));
-    save = returnUnused(save, session.state);
+    save = returnUnused(save, session.state); const starsBefore = save.profile.stars;
     const result = recordLevelResult(save, { level: session.state.adventure.level, won: outcome.won, stars: outcome.stars, score: session.state.score });
-    save = result.save; adventureReward = { xp: result.xp, coins: result.coins, progress: Math.max(0, save.profile.xp - totalXpForLevel(save.profile.level)), progressMax: xpToNext(save.profile.level) }; adventureChapterRewards = { chapterDone: result.chapterDone, chapterAllStars: result.chapterAllStars, chapter: Math.ceil(session.state.adventure.level / 20) }; save.adventure.inProgress = null;
+    save = result.save; adventureReward = { xp: result.xp, coins: result.coins, ...xpBar(save.profile) }; adventureChapterRewards = { chapterDone: result.chapterDone, chapterAllStars: result.chapterAllStars, chapter: Math.ceil(session.state.adventure.level / 20) }; save.adventure.inProgress = null;
     save.ui.runsFinished += 1;
     save = recordAdventureRunStats(save, session.state, runEvents);
     if (result.chapterDone) toast.show(S.chapterDoneToast(adventureChapterRewards.chapter), 'coin');
     if (result.chapterAllStars) toast.show(S.chapterAllStarsToast(adventureChapterRewards.chapter), 'gold');
     save.stats.timePlayedMs += Math.max(0, Math.floor(performance.now() - runStartedAt));
     if (outcome.won && outcome.stars === 3) sfx.levelBest();
-    for (const level of result.levels) toast.show(S.levelUp(level));
     if (result.levels.length) sfx.levelUp();
-    for (const item of result.unlocked) { toast.show(S.unlocked(item)); if (item === 'Adventure') toast.show(S.adventureGift); }
+    announceProgress(result.levels, result.unlocked, starsBefore);
     if (result.firstWin && save.profile.level >= 2) { const before = save.owned.modes.includes('adventure'); save = unlockAdventure(save); if (!before) { toast.show(S.unlocked(S.adventure)); toast.show(S.adventureGift); } }
     const adventureAchievements = grantAchievements(save); save = adventureAchievements.save;
     for (const achievement of adventureAchievements.unlocked) toast.show(S.achievementUnlock(S.achievementName(achievement.id), achievement.coins));
     if (adventureAchievements.unlocked.length) sfx.achievement();
     saveNow(save);
   }
-  function restart(): void { if (challengeBeaten) { activeChallenge = null; challengeBeaten = false; } runBest = bestFor(save, session.state.mode); session = createSession({ best: runBest, mode: session.state.mode, goals: save.tutorialDone || debug }); resetRun(); updateCanvasAria(); resize(); ui.hide(); pointer.cancel(); persist(false); }
-  function resetRun(): void { renderLoop.resetEffects(); director.reset(); runStartedAt = performance.now(); runEvents = []; closeCall = false; pauseStartedAt = 0; shownScore = 0; scoreAnimFrom = 0; scoreAnimStart = renderElapsed; scoreAnimDuration = 600; newBestAt = -1; flameBreakAt = -1; comboPulseAt = -1; scoreSparkleAt = -1; shownStatus = ''; runRecorded = false; comboLostAt = -1; gameOverAt = -1; newBestShown = false; discoveryCoins = 0; paused = false; pauseLayer = 'none'; }
+  // spec-note: Restart used to drop the whole run, new best score included. A real run is banked first, exactly like a run that ended;
+  // under 10 pieces it is still dropped, so quick restarts can't farm the base reward.
+  const BANKED_PLACEMENTS = 10;
+  /** Ends the run on the board early, with everything a run that ended by itself gets. */
+  function bankRun(): void {
+    if (session.state.status === 'over' || session.state.mode === 'tutorial' || session.state.mode === 'adventure' || session.state.stats.placements < BANKED_PLACEMENTS) return;
+    if (pauseStartedAt > 0) runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; finishRun();
+    const missions = addMissionProgress(save, session.state, [{ type: 'gameOver', reason: 'endRun' }]); save = missions.save; saveNow(save);
+    toast.show(S.rewardRow(runReward.xp, runReward.coins), 'coin'); for (const mission of missions.done) toast.show(S.missionDoneToast(S.missionText(mission.id)), 'gold');
+  }
+  /** Level, unlock and Star toasts. spec-note: a Star has no toast text in §16, so it reuses the level chip text from §14.1 ("Lv 50 ★3"). */
+  function announceProgress(levels: readonly number[], unlocked: readonly string[], starsBefore: number): void {
+    for (const level of levels) toast.show(S.levelUp(level));
+    for (const item of unlocked) { toast.show(S.unlocked(item)); if (item === 'Adventure') toast.show(S.adventureGift); }
+    if (save.profile.stars > starsBefore) toast.show(S.level(save.profile.level, save.profile.stars), 'gold');
+  }
+  function restart(): void { bankRun(); if (challengeBeaten) { activeChallenge = null; challengeBeaten = false; } runBest = bestFor(save, session.state.mode); const { mode, daily } = session.state; session = createSession({ state: mode === 'tutorial' ? tutorialGame(1) : null, best: runBest, mode, goals: save.tutorialDone || debug, dailyKey: daily && save.daily.records[daily.dayKey] ? daily.dayKey : undefined }); resetRun(); updateCanvasAria(); resize(); ui.hide(); pointer.cancel(); persist(false); }
+  function resetRun(): void { renderLoop.resetEffects(); director.reset(); runStartedAt = performance.now(); runEvents = []; closeCall = false; pauseStartedAt = 0; shownScore = 0; scoreAnimFrom = 0; scoreAnimStart = renderElapsed; scoreAnimDuration = 600; newBestAt = -1; flameBreakAt = -1; comboPulseAt = -1; scoreSparkleAt = -1; shownStatus = ''; runRecorded = false; comboLostAt = -1; gameOverAt = -1; newBestShown = false; discoveryCoins = 0; paused = false; pauseLayer = 'none'; countedDailyThisRun = false; pointer.cancel(); syncTutorial(); }
+  function boardActive(): boolean { return router.current === 'play' && !paused && session.state.status === 'playing'; }
+  /** Tutorial guidance belongs to the run on the board, so switching modes hides it and coming back shows the right step. */
+  function syncTutorial(): void {
+    const scripted = session.state.mode === 'tutorial';
+    tutorialActive = scripted || (session.state.mode === 'classic' && !save.tutorialDone && save.ui.seenTips.includes('tutorialStep4Pending'));
+    tutorialStep = !tutorialActive ? 0 : scripted ? Math.min(3, session.state.traysDealt) : 4; tutorialTouched = false; tutorialBubbleText = ''; tutorialBubbleUntil = -1; tutorialBubble.setText('');
+    if (!tutorialActive) tutorialBubble.element.remove(); else if (!tutorialBubble.element.isConnected) uiRoot?.append(tutorialBubble.element);
+  }
+  /** Runs on load and when the UTC day changes while the app is open or in the background (design §11, §24.3). */
+  function startDay(today: string): void {
+    const changed = today !== activeDay; activeDay = today; if (debug) return;
+    save = rollDay(save, today); const streak = settleStreak(save, today); save = streak.save;
+    if (streak.freezeUsed > 0) toast.show(S.freezeSaved(save.streak.current)); else if (streak.endedAt > 0) toast.show(S.streakEnded(streak.endedAt));
+    if (!changed) return;
+    homeHost.querySelector('.daily-next')?.remove(); // The next daily is already open.
+    if (session.state.mode === 'daily' && session.state.status === 'playing' && !dailyRunToResume(session.state, save.daily.records, today) && session.state.moves === 0) {
+      const wasPaused = paused; session = createSession({ best: runBest, mode: 'daily' }); resetRun(); updateCanvasAria(); save.dailyInProgress = session.state; if (wasPaused && router.current === 'play') showPause();
+    }
+    saveNow(save); if (router.current === 'home') renderScreen('home');
+  }
+  function tickDailyCountdown(): void {
+    if (router.current === 'home') tickHomeCountdown(homeHost, Date.now());
+    if (router.current !== 'dailyResult') return; const node = homeHost.querySelector('.daily-next'); if (!node) return;
+    const label = S.nextDaily(countdownClock()); if (node.textContent !== label) node.textContent = label;
+  }
   async function withLevels(action: (bundle: AdventureBundle) => void): Promise<void> { const bundle = await import('../ui/adventureBundle'); loadedAdventureLevels = bundle.LEVELS; action(bundle); }
-  function shareCard(data: ShareCardData, filename: string): void { void import('../render/shareCard').then(({ renderShareCard }) => { renderShareCard(data).toBlob((blob) => { if (blob) void shareImage(blob, filename); }); }); }
+  function shareCard(data: ShareCardData, filename: string): void { ignoreRejection(import('../render/shareCard').then(({ renderShareCard }) => { renderShareCard(data).toBlob((blob) => { if (blob) ignoreRejection(shareImage(blob, filename)); }); })); }
+  function pauseToHome(): void { paused = true; pauseLayer = 'none'; if (pauseStartedAt === 0) pauseStartedAt = performance.now(); ui.hide(); router.open('home'); persist(true); }
   function showPause(): void {
     if (router.current !== 'play' || session.state.status !== 'playing') return;
     pointer.cancel(); // spec-note: a piece dragged when the menu opens is dropped back to the tray, since pointerup is ignored while paused.
@@ -408,11 +465,14 @@ export async function bootApp(): Promise<void> {
     resumePausedRun = () => { if (pauseStartedAt > 0) runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; paused = false; pauseLayer = 'none'; setAudioPaused(false); ui.hide(); };
     ui.showPause(resumePausedRun, () => {
       pauseLayer = 'confirmation';
-      if (mode === 'daily') ui.showDailyGiveUpConfirm(() => { if (pauseStartedAt > 0) runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; paused = false; pauseLayer = 'none'; apply({ type: 'endRun' }); }, () => showPause());
+      // spec-note: Ending a Daily or Zen run before its first piece records nothing (§10.1), so it just goes Home, without the "counts as your daily" confirm or an end panel.
+      if ((mode === 'daily' || mode === 'zen') && session.state.stats.placements === 0) { pauseToHome(); return; }
+      const practice = mode === 'daily' && Boolean(save.daily.records[session.state.daily?.dayKey ?? '']);
+      if (mode === 'daily' && !practice) ui.showDailyGiveUpConfirm(() => { if (pauseStartedAt > 0) runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; paused = false; pauseLayer = 'none'; apply({ type: 'endRun' }); }, () => showPause());
       else if (mode === 'adventure') ui.showAdventureGiveUpConfirm(() => { if (pauseStartedAt > 0) runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; paused = false; pauseLayer = 'none'; apply({ type: 'endRun' }); }, () => showPause());
-      else if (mode === 'zen') { if (pauseStartedAt > 0) runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; apply({ type: 'endRun' }); }
+      else if (mode === 'zen' || practice) { if (pauseStartedAt > 0) runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; apply({ type: 'endRun' }); }
       else if (session.state.score > 0) ui.showRestartConfirm(() => restart(), () => showPause()); else restart();
-    }, () => { paused = true; pauseLayer = 'none'; if (pauseStartedAt === 0) pauseStartedAt = performance.now(); ui.hide(); router.open('home'); persist(true); }, label);
+    }, pauseToHome, () => { pauseLayer = 'none'; settingsFromPause = session; ui.hide(); router.open('settings'); }, label);
   }
   function goHome(): void {
     if (router.current !== 'play') return;
@@ -431,29 +491,36 @@ export async function bootApp(): Promise<void> {
     if (runRecorded) return; runRecorded = true;
     const completed = session.state; const todayKey = dayKeyFromMs(Date.now()); const runDayKey = completed.daily?.dayKey ?? todayKey;
     save = rollDay(save, todayKey);
-    const practiceDaily = completed.mode === 'daily' && Boolean(save.daily.records[runDayKey]); const dailyBefore = structuredClone(save.daily); const dailiesBefore = save.stats.dailiesFinished;
-    save = recordRun(save, completed); save.stats.boostersUsed += runEvents.filter((event) => event.type === 'boosterUsed').length; if (practiceDaily) { save.daily = dailyBefore; save.stats.dailiesFinished = dailiesBefore; }
-    save.stats.timePlayedMs += Math.max(0, Math.floor(performance.now() - runStartedAt)); const reward = rewardsForRun(save, summarizeRun(completed, runEvents), false); save = reward.save;
-    if (completed.mode === 'daily' && completed.moves > 0 && !save.daily.records[runDayKey]) {
+    const countedDaily = completed.mode === 'daily' && completed.moves > 0 && !save.daily.records[runDayKey];
+    if (completed.stats.placements === 0) {
+      // spec-note: Ending a run before its first piece is not a run: no run count, XP or coins (design §14 gives a base reward to any run).
+      if (completed.mode === 'daily') save.dailyInProgress = null; else save.inProgress = null;
+      runReward = { xp: 0, coins: 0, ...xpBar(save.profile), level: undefined };
+      saveNow(save); return;
+    }
+    const starsBefore = save.profile.stars; save = recordRun(save, completed, countedDaily); save.stats.boostersUsed += runEvents.filter((event) => event.type === 'boosterUsed').length;
+    save.stats.timePlayedMs += Math.max(0, Math.floor(performance.now() - runStartedAt)); const reward = rewardsForRun(save, summarizeRun(completed, runEvents), countedDaily); save = reward.save;
+    if (countedDaily) {
       countedDailyThisRun = true;
-      save = recordDaily(save, completed, runDayKey, runEvents); const streakUpdate = updateStreak(save, runDayKey); save = streakUpdate.save; save.daily.records[runDayKey]!.freezeUsed = streakUpdate.freezeUsed;
+      save = recordDaily(save, completed, runDayKey); const streakUpdate = updateStreak(save, runDayKey); save = streakUpdate.save; freezeEarned = streakUpdate.freezeEarned; // A freeze already spent on load still kept this streak alive, so the result screen says so.
+      save.daily.records[runDayKey]!.freezeUsed = streakUpdate.freezeUsed || Number(save.streak.frozenDays.includes(dayKeyFromMs(Date.parse(runDayKey) - 86_400_000)));
       if (streakUpdate.freezeUsed > 0) toast.show(S.freezeSaved(save.streak.current)); else if (streakUpdate.endedAt > 0) toast.show(S.streakEnded(streakUpdate.endedAt));
       if (streakMilestone(save.streak.current) && !shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion())) renderLoop.scheduleHitStop(currentFrame.boardNow, 70);
-      save.profile.xp += 100; save.profile.coins += 30; save.profile.coinsEarned += 30;
     }
-    save.inProgress = null; if (completed.mode === 'daily') save.dailyInProgress = null; controlsHint.hidden = save.ui.runsFinished >= 3;
+    if (completed.mode === 'daily') save.dailyInProgress = null; else save.inProgress = null; controlsHint.hidden = save.ui.runsFinished >= 3;
     if (save.ui.seenTips.includes('tutorialTipPending')) { save.ui.seenTips = save.ui.seenTips.filter((tip) => tip !== 'tutorialTipPending'); tutorialTipForGameOver = true; }
     const achievementResult = grantAchievements(save, { mode: completed.mode, score: completed.score, rescueUsed: completed.rescue.used, closeCall, rescuedLine: session.state.mode !== 'adventure' && rescueClearWithinThree(runEvents), events: runEvents, friendBeaten: challengeBeaten }); save = achievementResult.save;
-    const lastLevel = reward.levels[reward.levels.length - 1]; runReward = { xp: reward.xp, coins: reward.coins, progress: Math.max(0, save.profile.xp - totalXpForLevel(save.profile.level)), progressMax: xpToNext(save.profile.level), currentLevel: save.profile.level, level: lastLevel };
+    const lastLevel = reward.levels[reward.levels.length - 1]; runReward = { xp: reward.xp, coins: reward.coins, ...xpBar(save.profile), level: lastLevel };
     runReward.coins += discoveryCoins;
     saveNow(save);
-    if (lastLevel) { toast.show(S.levelUp(lastLevel)); sfx.levelUp(); }
-      for (const item of reward.unlocked) { toast.show(S.unlocked(item)); if (item === 'Adventure') toast.show(S.adventureGift); }
+    if (lastLevel) sfx.levelUp();
+    announceProgress(lastLevel ? [lastLevel] : [], reward.unlocked, starsBefore);
     for (const achievement of achievementResult.unlocked) toast.show(S.achievementUnlock(S.achievementName(achievement.id), achievement.coins));
     if (achievementResult.unlocked.length) sfx.achievement();
     if (runReward.coins > 0) sfx.coinTick({ count: Math.min(12, runReward.coins) });
   }
   function updateOverlay(): void {
+    if (router.current !== 'play') return;
     const status = session.state.status; const endDelay = session.state.adventure?.result?.won ? 600 : 450; if (status === 'over' && gameOverAt >= 0 && renderElapsed - gameOverAt < endDelay) return; if (status === shownStatus) return; shownStatus = status;
     if (status === 'over') {
       if (session.state.adventure?.result) {
@@ -461,11 +528,11 @@ export async function bootApp(): Promise<void> {
         const nearLines = nearMissMessages(session.state, 0, session.state.stats.biggestPop, session.state.linesCleared).map((item) => {
           if (item.kind === 'stuck') return S.nothingFit(item.amount);
           if (item.kind === 'adventureNeed') { const flavour = item.unit && /^\d+$/.test(item.unit) ? S.flavourName(Number(item.unit)).toLowerCase() : undefined; const kind = item.unit && flavour ? 'F' : item.unit ?? 'L'; return S.adventureNeed(item.amount, S.adventureUnit(kind, item.amount, flavour)); }
-          return '';
+          return item.kind === 'piece' ? S.nearPiece(S.shapeName(item.shape ?? 'dot')) : item.kind === 'line' ? S.nearLine(item.lineKind ?? 'row', (item.index ?? 0) + 1) : '';
         }).filter(Boolean);
         const wrap = document.createElement('div'); wrap.className = 'adventure-modal-shade adventure-result-shade';
         void import('../ui/adventureBundle').catch(() => { shownStatus = ''; return undefined; }).then((bundle) => { if (!bundle) return; const { createLevelResultPanel } = bundle;
-        if (session.state.status !== 'over' || !session.state.adventure?.result) return;
+        if (router.current !== 'play' || session.state.status !== 'over' || !session.state.adventure?.result) return;
         history.pushState({ gloopScreen: 'play', adventureResult: true }, '');
         wrap.append(createLevelResultPanel(session.state, adventureReward, {
           next: () => { const nextLevel = session.state.adventure?.level ?? 120; if (nextLevel < 120) void showAdventureCard(nextLevel + 1, false); else router.open('adventure'); },
@@ -479,7 +546,7 @@ export async function bootApp(): Promise<void> {
       // spec-note: A counted Daily goes straight to the existing full result screen, whose Practice, Share, and Home actions satisfy the Daily game-over actions in design §13.3.
       if (countedDailyThisRun) { router.replace('dailyResult'); return; }
       paused = false; const summary = summarizeRun(session.state, runEvents); const challengeMode = session.state.mode === 'classic' || session.state.mode === 'expert';
-      const challengeText = (): void => { const flavor = summary.biggestGloop?.flavour ?? 1; const url = `${shareSiteUrl()}/?beat=${session.state.score}&f=${flavourName(flavor as 1 | 2 | 3 | 4 | 5 | 6 | 7)}`; const text = buildChallengeText({ score: session.state.score, biggestPop: session.state.stats.biggestPop, bestCombo: session.state.bestCombo, flavour: flavor as 1 | 2 | 3 | 4 | 5 | 6 | 7 }, session.state.mode === 'expert' ? 'expert' : 'classic', url); void shareText(text, () => toast.show(S.copied)); };
+      const challengeText = (): void => { const flavor = summary.biggestGloop?.flavour ?? 1; const url = `${shareSiteUrl()}/?beat=${session.state.score}&f=${flavourName(flavor as 1 | 2 | 3 | 4 | 5 | 6 | 7)}`; const text = buildChallengeText({ score: session.state.score, biggestPop: session.state.stats.biggestPop, bestCombo: session.state.bestCombo, flavour: flavor as 1 | 2 | 3 | 4 | 5 | 6 | 7 }, session.state.mode === 'expert' ? 'expert' : 'classic', url); ignoreRejection(shareText(text, () => toast.show(S.copied))); };
       const weeklyId = WEEKLY_POOL[((save.weekly.weekIndex % WEEKLY_POOL.length) + WEEKLY_POOL.length) % WEEKLY_POOL.length]!; const weeklyTarget = WEEKLY_TARGETS[weeklyId];
       const nearAchievement = ACHIEVEMENTS.filter((def) => !save.achievements[def.id] && COUNTER_ACHIEVEMENTS.has(def.id)).map((def) => { const progress = achievementProgress(def.id, save); return { remaining: Math.max(0, progress.target - progress.current), target: progress.target, name: S.achievementName(def.id), unit: S.achievementUnit(def.id) }; }).filter((entry) => entry.remaining <= entry.target * 0.2).sort((a, b) => a.remaining - b.remaining)[0];
       const missionNear = (session.state.mode === 'classic' || session.state.mode === 'expert') ? missionNearMiss(save) : null;
@@ -488,7 +555,7 @@ export async function bootApp(): Promise<void> {
       const challengeNote = activeChallenge && challengeMode ? session.state.score > activeChallenge.score ? S.beatFriendBy(session.state.score - activeChallenge.score) : S.shortOfFriend(activeChallenge.score - session.state.score) : noteLines.join('\n'); const note = tutorialTipForGameOver ? `${challengeNote}${challengeNote ? '\n' : ''}${S.tutorialTip}` : challengeNote; tutorialTipForGameOver = false;
       const classicImage = (): void => shareCard({ title: S.classic, date: '', score: session.state.score, combo: session.state.bestCombo, biggestPop: session.state.stats.biggestPop, lines: session.state.linesCleared, streak: 0, theme: save.equipped.theme as keyof typeof PALETTE.theme, board: session.state.board, biggestGloop: summary.biggestGloop ?? undefined }, `gloop-pop-classic-${session.state.score}.png`);
       setAudioPaused(false);
-      const endedBy = runEvents.find((event) => event.type === 'gameOver'); const gameOverTitle = session.state.mode === 'daily' ? endedBy?.type === 'gameOver' && endedBy.reason === 'traysDone' ? S.allTraysPlaced : S.dailyRunDone(session.state.daily?.dayNumber ?? 1) : S.noRoom;
+      const endedBy = runEvents.find((event) => event.type === 'gameOver'); const gameOverTitle = session.state.mode === 'daily' ? endedBy?.type === 'gameOver' && endedBy.reason === 'traysDone' ? S.allTraysPlaced : S.dailyRunDone(session.state.daily?.dayNumber ?? 1) : session.state.mode === 'zen' ? S.runFinished : S.noRoom;
       const missionsReady = save.missions.slots.filter((slot) => !slot.claimed && slot.progress >= (MISSIONS.find((mission) => mission.id === slot.id)?.target ?? Infinity)).length;
       ui.showGameOver(() => restart(), () => { ui.hide(); router.open('home'); }, session.state.score, session.state.mode === 'zen' ? null : runBest, S.gameOverFallback(session.state.stats.biggestPop, session.state.linesCleared), runReward, summary, challengeMode ? challengeText : undefined, challengeMode ? classicImage : undefined, note, gameOverTitle, session.state.mode === 'daily' ? () => router.open('dailyResult') : undefined, { targetsHit: session.state.goals?.targetsHit ?? 0, miniDone: session.state.goals?.mini.done ?? false, missionsReady });
     } else if (status === 'rescueOffer') ui.showRescue(() => apply({ type: 'useRescue' }), () => apply({ type: 'declineRescue' }));
@@ -516,25 +583,45 @@ export async function bootApp(): Promise<void> {
   }
   function renderScreen(screen: import('./router').ScreenId): void {
     homeHost.replaceChildren(); ui.hide();
-    if (screen === 'home') { save = rollDay(save, dayKeyFromMs(Date.now())); saveNow(save); homeHost.append(createHomeScreen(save, { play: start, adventure: () => router.open('adventure'), dailyResult: () => router.open('dailyResult'), stats: () => router.open('stats'), collection: () => router.open('collection'), achievements: () => router.open('achievements'), settings: () => router.open('settings'), howToPlay: () => router.open('howToPlay'), credits: () => router.open('credits'), claimMission: (slot, anchor) => { const start = anchor.getBoundingClientRect(); const target = document.querySelector(".home-header .home-chip:last-child")?.getBoundingClientRect(); const oldCoins = save.profile.coins; const reduced = shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion()); const result = claimMission(save, slot); if (!result.coins) return; save = result.save; toast.show(S.missionRewardToast(result.coins - (result.setBonus ? 50 : 0), result.xp - (result.setBonus ? 50 : 0)), 'coin'); if (result.setBonus) toast.show(S.missionSetToast, 'gold'); for (const level of result.levels) toast.show(S.levelUp(level)); for (const achievement of result.unlocked) toast.show(S.achievementUnlock(S.achievementName(achievement.id), achievement.coins)); saveNow(save); renderScreen('home'); if (target && !reduced) animateMissionCoins(start, target); sfx.coinTick({ count: reduced ? 1 : 3 }); if (!reduced) animateCoinCount(oldCoins, save.profile.coins); }, changeMission: (slot) => { save = rerollMission(save, slot, dayKeyFromMs(Date.now())); saveNow(save); renderScreen('home'); }, debugXp: () => { const result = grantXp(save, 5000); save = result.save; saveNow(save); for (const level of result.levels) toast.show(S.levelUp(level)); for (const item of result.unlocked) toast.show(S.unlocked(item)); renderScreen('home'); } }, debug, activeChallenge ?? undefined)); }
-    else if (screen === 'adventure') { paused = false; void withLevels(({ LEVELS, createAdventureMap }) => { if (router.current !== 'adventure') return; const attempt = save.adventure.inProgress; if (attempt?.adventure) { const def = LEVELS[attempt.adventure.level - 1]; if (def) { const stale = dropStaleAdventureAttempt(save, def); if (stale.dropped) { save = stale.save; saveNow(save); } } } homeHost.append(createAdventureMap(save, { back: () => router.back(), openLevel: (level) => void showAdventureCard(level, true) })); }); }
+    // Settings opened from the pause menu goes back to that menu, not straight into the run (credits opens from Settings).
+    const backToPause = screen === 'play' && settingsFromPause === session; if (screen !== 'settings' && screen !== 'credits') settingsFromPause = undefined;
+    if (screen === 'home') { save = rollDay(save, dayKeyFromMs(Date.now())); saveNow(save); homeHost.append(createHomeScreen(save, { play: start, adventure: () => router.open('adventure'), dailyResult: () => router.open('dailyResult'), stats: () => router.open('stats'), collection: () => router.open('collection'), achievements: () => router.open('achievements'), settings: () => router.open('settings'), howToPlay: () => router.open('howToPlay'), credits: () => router.open('credits'), claimMission: (slot, anchor) => { const start = anchor.getBoundingClientRect(); const target = document.querySelector(".home-header .home-chip:last-child")?.getBoundingClientRect(); const oldCoins = save.profile.coins; const reduced = shouldReduceMotion(save.settings.reducedMotion, devicePrefersReducedMotion()); const starsBefore = save.profile.stars; const result = claimMission(save, slot); if (!result.coins) return; save = result.save; toast.show(S.missionRewardToast(result.coins - (result.setBonus ? 50 : 0), result.xp - (result.setBonus ? 50 : 0)), 'coin'); if (result.setBonus) toast.show(S.missionSetToast, 'gold'); announceProgress(result.levels, result.items, starsBefore); for (const achievement of result.unlocked) toast.show(S.achievementUnlock(S.achievementName(achievement.id), achievement.coins)); saveNow(save); renderScreen('home'); if (target && !reduced) animateMissionCoins(start, target); sfx.coinTick({ count: reduced ? 1 : 3 }); if (!reduced) animateCoinCount(oldCoins, save.profile.coins); }, changeMission: (slot) => { save = rerollMission(save, slot, dayKeyFromMs(Date.now())); saveNow(save); renderScreen('home'); }, debugXp: () => { const result = grantXp(save, 5000); save = result.save; saveNow(save); for (const level of result.levels) toast.show(S.levelUp(level)); for (const item of result.unlocked) toast.show(S.unlocked(item)); renderScreen('home'); } }, debug, activeChallenge ?? undefined)); }
+    else if (screen === 'adventure') { paused = false; void withLevels(({ LEVELS, createAdventureMap }) => { if (router.current !== 'adventure') return; const attempt = save.adventure.inProgress; if (attempt?.adventure) { const def = LEVELS[attempt.adventure.level - 1]; if (def) { const stale = dropStaleAdventureAttempt(save, def); if (stale.dropped) { save = stale.save; saveNow(save); } } } homeHost.replaceChildren(createAdventureMap(save, { back: () => router.back(), openLevel: (level) => void showAdventureCard(level, true) })); }); }
     else if (screen === 'stats') { paused = false; homeHost.append(createStatsScreen(save, () => router.back())); }
     else if (screen === 'collection') { paused = false; homeHost.append(createCollectionScreen(save, () => router.back(), (next) => { save = next; syncCosmetics(); backgroundTheme = ''; saveNow(save); })); }
     else if (screen === 'achievements') { paused = false; homeHost.append(createAchievementsScreen(save, () => router.back())); }
-    else if (screen === 'settings') { paused = false; homeHost.append(createSettingsScreen(save, { change: (key, value) => { save.settings[key] = value; if (key === 'sfx') setSfxEnabled(value); else if (key === 'music') setMusicEnabled(value); else if (key === 'cbPatterns') setColourBlindPatterns(value); saveNow(save); }, volume: (key, value, commit) => { save.settings[key] = value; if (key === 'sfxVolume') setEffectsVolume(value); else setMusicVolume(value); if (commit) { saveNow(save); if (key === 'sfxVolume') sfx.place({ cells: 1 }); } }, reduce: (value) => { save.settings.reducedMotion = value; saveNow(save); }, replay: () => { save.tutorialDone = false; save.ui.seenTips = save.ui.seenTips.filter((tip) => tip !== 'tutorialStep4Pending' && tip !== 'tutorialTipPending'); runBest = bestFor(save, 'classic'); session = createSession({ state: tutorialGame(1), best: runBest }); resetRun(); countedDailyThisRun = false; tutorialActive = true; tutorialStep = 1; tutorialTouched = false; tutorialBubbleText = ''; tutorialBubbleUntil = -1; save.inProgress = session.state; if (!tutorialBubble.element.isConnected) uiRoot?.append(tutorialBubble.element); saveNow(save); router.open('play'); }, credits: () => router.open('credits'), reset: () => { save = defaultSave(Date.now()); saveNow(save); window.location.reload(); }, back: () => router.back() })); }
+    else if (screen === 'settings') { paused = false; homeHost.append(createSettingsScreen(save, { change: (key, value) => { save.settings[key] = value; if (key === 'sfx') setSfxEnabled(value); else if (key === 'music') setMusicEnabled(value); else if (key === 'cbPatterns') setColourBlindPatterns(value); saveNow(save); }, volume: (key, value, commit) => { save.settings[key] = value; if (key === 'sfxVolume') setEffectsVolume(value); else setMusicVolume(value); if (commit) { saveNow(save); if (key === 'sfxVolume') sfx.place({ cells: 1 }); } }, reduce: (value) => { save.settings.reducedMotion = value; saveNow(save); }, replay: () => {
+      // spec-note: The tutorial takes the Classic slot, so a real paused Classic run is banked first, as Restart does.
+      save = switchEndlessRun(save, 'classic'); const run = save.inProgress;
+      if (run?.mode === 'classic') { if (session.state.mode !== 'classic') { runBest = bestFor(save, 'classic'); session = createSession({ state: run, best: runBest, mode: 'classic' }); resetRun(); } bankRun(); }
+       save.tutorialDone = false; save.ui.seenTips = save.ui.seenTips.filter((tip) => tip !== 'tutorialStep4Pending' && tip !== 'tutorialTipPending'); runBest = bestFor(save, 'classic'); session = createSession({ state: tutorialGame(1), best: runBest }); resetRun(); countedDailyThisRun = false; tutorialActive = true; tutorialStep = 1; tutorialTouched = false; tutorialBubbleText = ''; tutorialBubbleUntil = -1; save.inProgress = session.state; if (!tutorialBubble.element.isConnected) uiRoot?.append(tutorialBubble.element); saveNow(save); router.open('play'); }, credits: () => router.open('credits'), reset: () => { save = defaultSave(Date.now()); saveNow(save); window.location.reload(); }, back: () => router.back() })); }
     else if (screen === 'howToPlay') { paused = false; homeHost.append(createHowToPlayScreen(() => router.back())); }
     else if (screen === 'credits') { paused = false; homeHost.append(createCreditsScreen(() => router.back())); }
     else if (screen === 'dailyResult') {
-      paused = false; const key = dayKeyFromMs(Date.now()); const result = dailyResult(save, key);
+      paused = false; const today = dayKeyFromMs(Date.now()); const key = countedDailyThisRun ? session.state.daily?.dayKey ?? today : today; const result = dailyResult(save, key);
       if (!result) { router.open('home'); return; }
-      const remaining = Math.floor(((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000 - Date.now()) / 1000); const clock = `${String(Math.floor(remaining / 3600)).padStart(2, '0')}:${String(Math.floor(remaining / 60) % 60).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
-      homeHost.append(createDailyResultScreen(result, dayNumber(key), save.streak.current, result.freezeUsed, () => { const text = buildDailyShareText(dayNumber(key), flavourForDay(key), result, save.streak.current, shareSiteUrl()); void shareText(text, () => toast.show(S.copied)); }, () => {
-        shareCard({ title: S.dailyResult(dayNumber(key)), date: new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.now()), score: result.score, combo: result.bestCombo, biggestPop: result.biggestPop, lines: result.lines, streak: save.streak.current, theme: save.equipped.theme as keyof typeof PALETTE.theme, daily: result, heroFlavour: flavourForDay(key) }, `gloop-pop-daily-${dayNumber(key)}.png`);
-      }, () => start('daily'), () => router.open('home')));
-      const countdown = document.createElement('p'); countdown.className = 'daily-next'; countdown.textContent = S.nextDaily(clock); homeHost.querySelector('.daily-result-panel')?.append(countdown);
+      homeHost.append(createDailyResultScreen(result, dayNumber(key), save.streak.current, result.freezeUsed, () => { const text = buildDailyShareText(dayNumber(key), flavourForDay(key), result, save.streak.current, shareSiteUrl()); ignoreRejection(shareText(text, () => toast.show(S.copied))); }, () => {
+        shareCard({ title: S.dailyResult(dayNumber(key)), date: new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.parse(key)), score: result.score, combo: result.bestCombo, biggestPop: result.biggestPop, lines: result.lines, streak: save.streak.current, theme: save.equipped.theme as keyof typeof PALETTE.theme, daily: result, heroFlavour: flavourForDay(key) }, `gloop-pop-daily-${dayNumber(key)}.png`);
+      }, () => start('daily', key), () => router.open('home'), countedDailyThisRun ? { xp: runReward.xp, coins: runReward.coins, freezeEarned } : undefined));
+      if (key !== today) return; // The next daily is already open.
+      const countdown = document.createElement('p'); countdown.className = 'daily-next'; countdown.textContent = S.nextDaily(countdownClock()); homeHost.querySelector('.daily-result-panel')?.append(countdown);
     }
-    else if (pauseStartedAt > 0) { runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; paused = false; }
+    else {
+      // spec-note: Going back from the map, or from a level's result, reaches the finished level's entry. There is nothing left to play there, so it goes Home.
+      if (router.popped && session.state.adventure?.result) { router.replace('home'); return; }
+      // Coming back to a finished or stuck board (browser back) shows its panel again.
+      if (session.state.status !== 'playing' && !session.state.adventure) shownStatus = '';
+      if (backToPause) showPause();
+      else if (pauseStartedAt > 0) { runStartedAt += performance.now() - pauseStartedAt; pauseStartedAt = 0; paused = false; }
+    }
   }
+}
+
+// spec-note: Closing the share sheet rejects with AbortError. That is the player's choice, so nothing is shown.
+function ignoreRejection(work: Promise<unknown>): void { work.catch(() => undefined); }
+function countdownClock(): string {
+  const remaining = Math.floor(msToNextUtcMidnight(Date.now()) / 1000);
+  return [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60].map((part) => String(part).padStart(2, '0')).join(':');
 }
 
 function animateMissionCoins(from: DOMRect, to: DOMRect): void {
@@ -552,7 +639,7 @@ function animateMissionCoins(from: DOMRect, to: DOMRect): void {
 }
 
 function animateCoinCount(oldValue: number, newValue: number): void {
-  const chip = document.querySelector<HTMLElement>('.home-header .home-chip:last-child'); if (!chip) return;
+  const chip = document.querySelector<HTMLElement>('.home-header .coin-chip span'); if (!chip) return;
   const started = performance.now(); const tick = (now: number): void => {
     const progress = Math.min(1, (now - started) / 600); chip.textContent = S.coins(Math.round(oldValue + (newValue - oldValue) * progress));
     if (progress < 1) requestAnimationFrame(tick);

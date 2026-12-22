@@ -1,5 +1,6 @@
 // SG §5.4 and §11.3: exact rules plus miniature demos using the game gloop renderer.
-import { drawGloop, drawJellyCell, drawPiece } from '../../render/gloopRenderer';
+import { createBurstGloops } from '../../render/fx/burstGloops';
+import { drawBurstGloop, drawGloop, drawPiece } from '../../render/gloopRenderer';
 import { PALETTE } from '../../render/palette';
 import { S } from '../strings';
 import { components } from '../../core/gloops';
@@ -16,9 +17,9 @@ function canvas(): HTMLCanvasElement { const value = document.createElement('can
 
 // Two looping mini-boards drawn with the game's own gloop renderer: (1) fill a row and it clears; (2) clear a row through a gloop and the whole gloop pops.
 const C = 60; const GX = 60; const GY = 96; const LOOP = 2800;
-interface Demo { board: number[]; piece: { cells: number[]; flavour: number }; popping: number[] }
-const ROW_DEMO: Demo = { board: [0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 1,1,3,3,5,5,0,0], piece: { cells: [30, 31], flavour: 4 }, popping: [] };
-const POP_DEMO: Demo = { board: [0,4,4,0,0,0,0,0, 0,4,4,4,0,0,0,0, 0,4,4,0,0,0,0,0, 1,4,4,3,5,2,0,0], piece: { cells: [30, 31], flavour: 1 }, popping: [1, 2, 9, 10, 11, 17, 18] };
+interface Demo { board: number[]; piece: { cells: number[]; flavour: number }; popping: number[]; bursting: ReturnType<typeof createBurstGloops>; loop: number }
+const ROW_DEMO: Demo = { board: [0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 1,1,3,3,5,5,0,0], piece: { cells: [30, 31], flavour: 4 }, popping: [], bursting: createBurstGloops(), loop: -1 };
+const POP_DEMO: Demo = { board: [0,4,4,0,0,0,0,0, 0,4,4,4,0,0,0,0, 0,4,4,0,0,0,0,0, 1,4,4,3,5,2,0,0], piece: { cells: [30, 31], flavour: 1 }, popping: [1, 2, 9, 10, 11, 17, 18], bursting: createBurstGloops(), loop: -1 };
 function animateDemos(root: HTMLElement, row: HTMLCanvasElement, pop: HTMLCanvasElement): void {
   const draw = (time: number): void => {
     if (!root.isConnected) return;
@@ -38,12 +39,11 @@ function drawDemo(ctx: CanvasRenderingContext2D, demo: Demo, time: number): void
   // Cells that are not being removed draw as normal gloops; removed cells swell and pop one by one, rippling out from the placed piece.
   const keep = board.map((value, i) => (t >= clearAt && removed.has(i) ? 0 : value));
   for (const gloop of components(keep)) drawGloop(ctx, gloop, C, GX, GY, time, t >= clearAt && t < 1800 ? 'happy' : 'idle');
-  if (t >= clearAt && t < 1900) for (const cell of removed) {
-    const order = lineCells.includes(cell) ? Math.abs((cell % 8) - 6) : 3 + (3 - Math.floor(cell / 8)); const age = t - clearAt - order * 45; const value = board[cell] ?? 0; if (!value) continue;
-    const scale = age < 0 ? 1 : age < 70 ? 1 + 0.22 * (age / 70) : Math.max(0, 1.22 * (1 - (age - 70) / 140)); if (scale <= 0) continue;
-    const x = GX + (cell % 8) * C + C / 2; const y = GY + Math.floor(cell / 8) * C + C / 2;
-    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale); drawJellyCell(ctx, value, C, -C / 2, -C / 2, time, 'popping'); if (age < 160) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.7 * (1 - Math.max(0, age) / 160); ctx.fillStyle = PALETTE.light.flash; ctx.beginPath(); ctx.roundRect(-C * 0.44, -C * 0.44, C * 0.88, C * 0.88, C * 0.28); ctx.fill(); } ctx.restore();
+  const loop = Math.floor(time / LOOP); if (t >= clearAt && t < 1900 && demo.loop !== loop) {
+    demo.loop = loop; const leaving = []; for (const cell of removed) { const flavour = board[cell] ?? 0; const order = lineCells.includes(cell) ? Math.abs((cell % 8) - 6) : 3 + (3 - Math.floor(cell / 8)); if (flavour) leaving.push({ cell, flavour, burstAt: time + 110 + order * 45 }); }
+    demo.bursting.clear(); demo.bursting.add(leaving, time, false);
   }
+  demo.bursting.step(time); for (const item of demo.bursting.items) drawBurstGloop(ctx, item, C, GX, GY, time, time);
   if (!placed) {
     // The piece glides in from above the board, like a drag, and the target line glows.
     const p = Math.min(1, t / 800); const eased = 1 - (1 - p) ** 3; const startY = -C * 1.4; const targetY = Math.floor(demo.piece.cells[0]! / 8) * C;

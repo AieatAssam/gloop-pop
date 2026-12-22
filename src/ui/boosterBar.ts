@@ -23,8 +23,10 @@ export function createBoosterBar(onUse: (id: 'shuffle' | 'pop') => void): { elem
       if (disabled) button.setAttribute('aria-disabled', 'true'); else button.removeAttribute('aria-disabled');
       element.append(button);
     }
-    element.style.left = `${layout.portrait ? layout.combo.x + layout.combo.width / 2 : layout.combo.x + (layout.width >= 900 ? 152 : 152)}px`;
-    element.style.top = `${layout.portrait ? layout.combo.y + layout.combo.height / 2 : layout.combo.y + layout.combo.height / 2}px`;
-    element.style.transform = 'translate(-50%, -50%)'; element.hidden = visible.length === 0;
+    // SG §20.4: right end of the combo strip in portrait (clear of the combo label), centred low in the left panel in landscape.
+    const { portrait, board, combo, score } = layout;
+    element.style.left = `${portrait ? board.x + board.width + 2 : score.x + score.width / 2}px`;
+    element.style.top = `${portrait ? combo.y + combo.height / 2 : score.y + score.height * 0.75}px`;
+    element.style.transform = `translate(${portrait ? -100 : -50}%, -50%)`; element.hidden = visible.length === 0;
   } };
 }

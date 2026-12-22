@@ -15,7 +15,7 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 - Vitest (environment `node` for core/meta; `jsdom` only for the few UI tests that need it).
 - ESLint 9 flat config with `typescript-eslint` (recommended-type-checked for `src/`), plus the custom restrictions in §12.
 - Runtime dependencies: `@fontsource/baloo-2`, `@fontsource/nunito`. Nothing else. Dev dependencies: vite, typescript, vitest, jsdom, eslint, typescript-eslint, @eslint/js, globals.
-- Node ≥ 20 for tools.
+- Node ≥ 24 (Capacitor 9 CLI).
 
 ## 3. Folder layout
 ```
@@ -73,6 +73,7 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │   │   ├─ catalogue.ts       # themes, skins, pop effects, prices and unlock rules (design §14)
 │   │   ├─ achievements.ts    # 40 defs + evaluate(events/runSummary/save) → unlocked ids
 │   │   ├─ firsts.ts          # design §23.2 lifetime discovery detection from events
+│   │   ├─ parkedRuns.ts      # paused Classic, Zen and Expert runs, one per mode
 │   │   ├─ stats.ts           # lifetime stat accumulation from run summaries
 │   │   ├─ streak.ts          # design §11
 │   │   ├─ weeklyGoal.ts      # progress accounting and claim (design §12)
@@ -101,7 +102,11 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │   │   ├─ layout.ts          # SG §15 (pure, tested)
 │   │   ├─ loop.ts            # rAF loop; reused R/W/B clock frame (§9.13.a)
 │   │   ├─ background.ts      # SG §7, themes §14
+│   │   ├─ scenery.ts         # the painted scene of each theme: 'sky' behind the sun or moon, 'land' in front
 │   │   ├─ silhouette.ts      # SG §5.1 path builder (pure geometry, tested)
+│   │   ├─ jellyTexture.ts    # the lit jelly skin of one shape, computed once
+│   │   ├─ jellyPaint.ts      # draws that skin over a bent body, dents and torn remains
+│   │   ├─ jellyBodies.ts     # one soft body per gloop on the board: landing, squeezing, neighbours
 │   │   ├─ gloopRenderer.ts   # SG §5.2–5.4 into caches
 │   │   ├─ face.ts            # SG §6 faces, expressions, toppers, skins
 │   │   ├─ boardView.ts       # board layer, animated cells, ghost/previews
@@ -112,6 +117,8 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │   │   ├─ director.ts        # turns GameEvents into timed animations/fx/sfx cues (SG §9)
 │   │   ├─ heldPiece.ts       # pure pickup and drag spring transforms (§9.13.b–c)
 │   │   ├─ fx/particles.ts, fx/shake.ts, fx/texts.ts, fx/tweens.ts, fx/hitStop.ts, fx/slowMo.ts, fx/spring.ts, fx/pool.ts
+│   │   ├─ fx/softBody.ts     # the spring lattice that bends a gloop (pure, tested)
+│   │   ├─ fx/burstGloops.ts  # gloops on their way out: one body that loses its cells (tested)
 │   │   ├─ ghostHand.ts       # tutorial hand (SG §11.10)
 │   │   ├─ miniGloop.ts       # small gloop illustrations for DOM cards/badges
 │   │   └─ shareCard.ts       # SG §12
@@ -145,10 +152,12 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │       ├─ saveStore.ts       # migrate on load, back up corrupt/future saves, write the save key
 │       └─ visibility.ts      # flush saves on visibilitychange hidden and pagehide
 │       ├─ share.ts           # navigator.share / clipboard / download
-│       ├─ haptics.ts         # SG §16
+│       ├─ haptics.ts         # SG §16; navigator.vibrate, or Core Haptics in the iOS app
+│       ├─ native.ts          # Capacitor bridge: runtime checks, share/link/haptics plugins, Android back
 │       ├─ visibility.ts      # pause + save on hidden
 │       ├─ motion.ts          # prefers-reduced-motion
 │       └─ sw.ts              # service worker registration (prod only)
+   native wrappers: `android/`, and `ios/App/App/` (GloopSharePlugin.swift, GloopHapticsPlugin.swift, GloopBackupPlugin.swift, CapacitorView.swift)
    (tests are colocated: `foo.ts` → `foo.test.ts` in the same folder; fixtures in `src/**/fixtures/`)
 ```
 
@@ -391,7 +400,7 @@ interface SaveV1 {
   "sim": "vite build --ssr src/core/sim.ts --outDir .sim --emptyOutDir && node tools/sim.mjs"
 }
 ```
-- GitHub Pages: `.github/workflows/deploy.yml` on push to `main`: checkout, setup-node 20, `npm ci`, `npm run check`, `actions/upload-pages-artifact` with `dist`, `actions/deploy-pages`. Permissions `pages: write`, `id-token: write`. The repo's Pages source must be "GitHub Actions" (README says so).
+- GitHub Pages: `.github/workflows/deploy.yml` on push to `main`: checkout, setup-node 24, `npm ci`, `npm run check`, `actions/upload-pages-artifact` with `dist`, `actions/deploy-pages`. Permissions `pages: write`, `id-token: write`. The repo's Pages source must be "GitHub Actions" (README says so).
 - `index.html` meta: `%VITE_SITE_URL%` (Vite env replacement) used for absolute `og:image` and `og:url`; default in `.env`: `VITE_SITE_URL=https://example.github.io/gloop-pop/` with a README note to change it.
 - `404.html` = copy of index (not needed: single page, no routes). Skip.
 

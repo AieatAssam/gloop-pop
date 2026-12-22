@@ -653,7 +653,7 @@ On pointerdown in a slot (frame 0):
 *(Pattern sizes are tuning within S18's 10–20 ms pulse limit.)*
 
 - **Settings:** the "Vibration" setting gates everything, as today (S18: make haptics optional). Reduced motion does not turn haptics off.
-- **iOS gap:** iOS Safari and current Firefox have no Vibration API (S19), so all of this is a silent no-op there. The iOS 17.4+ `<input type="checkbox" switch>` haptic (S20) only works for direct taps on DOM controls, not for canvas drag and release. **Not implemented; a documented gap.**
+- **iOS gap:** iOS Safari and current Firefox have no Vibration API (S19), so all of this is a silent no-op in the browser. The iOS app plays the same patterns with Core Haptics (design §22). The iOS 17.4+ `<input type="checkbox" switch>` haptic (S20) only works for direct taps on DOM controls, not for canvas drag and release. **Not implemented; a documented gap.**
 
 ### 9.13.l Reduced motion (extends §9.11; everything not listed is off)
 | Item | Reduced motion |
@@ -1078,7 +1078,7 @@ pad + twinkle voices → layerGain ─────────────┴→
   - `music: { loopStart, loopEnd, bpm: 120.04, beatsPerBar: 4, downbeat: 0, sources }`
   - `durations` of each encoded file (from ffprobe, for the tests)
 - **Sprite sync marker:** the sprite has a 2-sample click (+0.9, −0.9) at exactly 0.100 s and silence everywhere else before 0.200 s.
-  - After decoding, `findSpriteOffset(data, rate)` takes the position of the largest |sample| in [0, 0.3 s] and subtracts 0.100. That gives δ, the decoder's added or trimmed delay.
+  - After decoding, `findSpriteOffset(data, rate)` finds the first |sample| ≥ 0.1 in [0, 0.3 s], takes the largest |sample| in the 2 ms after it, and subtracts 0.100. (Until 22 Dec 2026 it took the largest sample of the whole window. The codecs shrink the click below the first pop at 0.2 s, so every sound started about 0.11 s late.) That gives δ, the decoder's added or trimmed delay.
   - Every segment is copied into its own `AudioBuffer` from `start + δ`, and the big buffer is dropped. This works on every decoder and both formats without trusting gapless metadata.
 - **Order and timing:**
   1. No `AudioContext`, no fetch and no decode before the first `pointerdown`/`keydown` (R21, A20).
@@ -1177,7 +1177,7 @@ Stingers and ducks therefore still land on their moment. Hitstop and slow-mo nev
    - `0 < loopStart < loopEnd ≤ durations.music[fmt]`, and `loopEnd − loopStart = 256 × 60 / 120.04 ± 0.001` s.
 6. **Gesture rule:** importing `src/audio` and calling every sfx, music and loader function before `initAudioOnFirstInput()` constructs no `AudioContext`, calls no `fetch` and throws nothing (spy on the global constructor and `fetch`).
 7. **Formats:** `pickFormat` returns `'ogg'` for 'probably' and `'mp3'` for 'maybe' and ''. An ogg decode failure triggers exactly one mp3 fetch.
-8. **Sprite marker:** `findSpriteOffset` on a synthetic buffer with the click at 0.1 + δ returns δ to within 1 sample, for δ ∈ {−0.05, 0, +0.04} s.
+8. **Sprite marker:** `findSpriteOffset` on a synthetic buffer with the click at 0.1 + δ returns δ to within 1 sample, for δ ∈ {−0.05, 0, +0.04} s, also when a louder segment follows at 0.2 s.
 9. **comboUp fix:**
    - `planMove([placed, cleared, comboUp, scored])` plus `playForEvents` at input play no lineClear (spy).
    - The impact handler plays exactly one lineClear, with the post-move C and tier.

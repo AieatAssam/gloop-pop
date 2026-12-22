@@ -286,7 +286,7 @@ All randomness in a run comes from one `sfc32` stream (architecture §4) seeded 
 
 ### 7.4 Fairness rules (Classic, Zen, Expert)
 - **F1 (always):** at least one piece in a new tray fits the board at deal time.
-- **F2 (solvable tray, probabilistic):** with probability `p` the tray must be fully placeable: there is an order and positions for all 3 pieces (simulating clears and pops between them) such that all 3 fit. `p` by stage: S1 1.0, S2 1.0, S3 0.5, S4–S6 0 (F1 only). Expert: 0.9 always. Zen: 1.0 always.
+- **F2 (solvable tray, probabilistic):** with probability `p` the tray must be fully placeable: there is an order and positions for all 3 pieces (simulating clears and pops between them) such that all 3 fit. `p` by stage: S1 1.0, S2 1.0, S3 0.5, S4–S6 0.35 (was 0 until 22 Dec 2026). Expert: 0.9 always. Zen: 1.0 always.
 - **F3 (shape caps):** at most one O3 per tray. In S1–S2, at most one piece of 5+ cells per tray.
 - **F4 (rescue tray):** after a rescue, the tray must satisfy F2 with `p = 1`.
 - **Procedure:** draw a candidate tray (respecting F3 by redrawing the offending slot, max 10 redraws per slot). Test the required condition (F1, or F2 if the coin flip says so). Accept the first candidate that passes, up to 30 attempts. If all 30 fail: take the last candidate and replace pieces from slot 2 down to slot 0, one at a time. In each slot, try every piece from the largest (by cell count, ties by lower id) down to the Dot, and stop as soon as the tray passes. If no piece makes it pass, leave a Dot in that slot and move to the next slot. If even three Dots cannot satisfy F2, require only F1 and repeat (a Dot always fits, because a full board would already have cleared).
@@ -304,24 +304,24 @@ All randomness in a run comes from one `sfc32` stream (architecture §4) seeded 
 
 - **0–60 s (Stage 1):** small friendly pieces, 5 flavours (merges happen by accident), every tray fully placeable. Nearly every placement is safe. The player sees their first clear within 3 moves and usually their first pop within 2 minutes.
 - **1–3 min (Stage 2–3):** longer bars and big corners appear. At 4,000 points grape joins in: toast "Stage 3: grape joins in". Half of Stage 3 trays are guaranteed solvable. Merges get rarer, so big gloops become a deliberate plan.
-- **3–6 min (Stage 4–5):** from 7,000 points L, T and S/Z shapes are common and small fixer pieces are rare. No tray is guaranteed solvable any more (F1 only). At 11,000 bubblegum arrives. Most runs end here.
+- **3–6 min (Stage 4–5):** from 7,000 points L, T and S/Z shapes are common and small fixer pieces are rare. About a third of trays are still guaranteed solvable (F2 `p = 0.35`); the rest only promise that one piece fits (F1). At 11,000 bubblegum arrives. Most runs end here.
 - **6+ min (Stage 6, from 18,000):** expert territory. The score ceiling is unbounded, but even very strong play ends (see the balance result below).
 - Stage toasts (exact strings in §16.4) appear for 1.6 s above the board. Each stage also changes the background: the moon rises one step per stage (SG §7.3).
 - **Session target:** Classic median 4–7 min, 90th percentile ≤ 12 min; Daily median 3–5 min (90 placements max). Verified by the balancing simulation (milestones M9.3): a greedy bot (architecture §9.3) should reach a median of 90–150 placements in Classic and a median run score of 8,000–20,000.
 - **Tuning knobs, in the order to change them:** (1) F2 probability by stage, (2) stage score thresholds, (3) family weights (since 25 Oct 2026 the strong ones are S4/T4/L4 up and Dot/I2/L3/O2 down; O3/I5/L5 mostly add score, not difficulty), (4) flavour count per stage. Never touch the scoring formula to tune run length.
-- **Balance pass result (25 Oct 2026),** `npm run sim` with the bot from architecture §9.3, 100 runs per seed:
+- **Balance pass result (25 Oct 2026; Classic rows rerun 22 Dec 2026 after F2 for S4–S6 went from 0 to 0.35, see `docs/balance-log.md`),** `npm run sim` with the bot from architecture §9.3, 100 runs per seed:
 
 | Mode | Seed | Median placements | p10 / p90 placements | Under 25 placements | Median score | Runs at the cap |
 |---|---|---|---|---|---|---|
-| Classic | 1 | 114 | 43 / 203 | 2% | 17,073 | 0 |
-| Classic | 2 | 120 | 43 / 184 | 1% | 17,577 | 0 |
-| Classic | 3 | 116.5 | 44 / 180 | 1% | 17,244 | 0 |
+| Classic | 1 | 125 | 47 / 222 | 2% | 19,339 | 0 |
+| Classic | 2 | 130.5 | 43 / 198 | 1% | 19,492 | 0 |
+| Classic | 3 | 122 | 44 / 214 | 1% | 18,975 | 0 |
 | Expert | 1 | 68 | 20 / 188 | 16% | 11,216 | 0 |
 | Expert | 2 | 110 | 19 / 262 | 12% | 20,006 | 0 |
 | Expert | 3 | 77 | 20 / 160 | 12% | 12,104 | 0 |
 | Zen | 1 (20 runs) | 10,000 (cap) | 10,000 / 10,000 | 0% | 1,436,585 | 20 of 20 (Zen has no game over) |
 
-  Expert's typical median (seeds 4 and 5: 66.5 and 72.5) is about 60% of Classic's. Before this pass Classic had a median of 9,073 placements and 21 of 50 runs hit the 10,000 cap. A bot that always plays its best move (a very strong player) now reaches a median of 446 placements in Classic (p90 951; all 40 test runs ended before 3,000).
+  Expert's typical median (seeds 4 and 5: 66.5 and 72.5) is about 60% of Classic's. Before this pass Classic had a median of 9,073 placements and 21 of 50 runs hit the 10,000 cap. A bot that always plays its best move (a very strong player) reached a median of 446 placements in Classic (p90 951; all 40 test runs ended before 3,000; measured before the 22 Dec change).
 
 ---
 
@@ -329,6 +329,12 @@ All randomness in a run comes from one `sfc32` stream (architecture §4) seeded 
 
 ### 9.1 Classic
 Endless. Rules as in §3. Stages §7.2. Rescue once. The app opens into Classic (§12). The current run autosaves after every move and resumes on reload.
+
+**Paused runs (Classic, Expert, Zen):** each of these modes keeps its own paused run, so opening one never loses another. A new player's tutorial uses the Classic slot. A mode with a paused run of at least one piece shows "Paused" on its Home card. Play and the mode card resume that run.
+
+**Restart (Classic, Expert):** a run with 10 or more pieces placed is finished first, exactly like a run that ended by itself: score, best, stats, XP, coins and missions. A shorter run is dropped, so quick restarts can't farm the base reward.
+
+**Empty runs (every mode except Adventure):** a run that ends before its first piece is not a run. It gives no XP or coins and doesn't count in the stats or the "Finish 2 runs" mission.
 
 ### 9.2 Expert (unlocks at Level 8)
 - Stage 5 weights from the start, Stage 6 weights from 15,000 points. 7 flavours always. F2 `p = 0.9`, tuned so Expert's bot median is about 60% of Classic's (§8). No rescue.
@@ -340,6 +346,7 @@ Endless. Rules as in §3. Stages §7.2. Rescue once. The app opens into Classic 
 - When stuck: an automatic **shake** happens after a 600 ms pause. The 2 largest gloops pop (no points), the combo resets to 0, and a fresh F4 tray is dealt. Toast: "Shake! Two gloops popped to make room."
 - The pause menu has "End run". Ending banks XP and coins at ×0.5. No best score, no score achievements. Line, pop and collection achievements still count.
 - Mode card text: "Zen. No game over. Relax and pop."
+- "End run" before the first piece goes straight Home, with no end panel.
 
 ### 9.4 Daily
 See §10.
@@ -366,7 +373,7 @@ See §10.
 - Ends when stuck or when tray 30 is fully placed. If tray 30 is completed, the result says "All 30 trays placed!"
 
 ### 10.4 Attempts
-- **One counted attempt per day.** It starts when the first piece of the day is placed. State saves after every move; reloading resumes the attempt. There is no restart; the pause menu has "Give up" (confirm: "End today's run? It will count as your daily.").
+- **One counted attempt per day.** It starts when the first piece of the day is placed. State saves after every move; reloading resumes the attempt. There is no restart; the pause menu has "Give up" (confirm: "End today's run? It will count as your daily."). Before the first piece, "Give up" goes straight Home, with no confirm and no end panel, and the attempt stays available. Practice runs also skip the confirm, since they don't count.
 - After the counted attempt: the Daily card shows the result and "Practice (not counted)". Practice runs replay the same seed, give normal per-run XP/coins without the daily bonus, and never change the daily record, streak or share text.
 - A run that starts before UTC midnight counts for the day it started.
 
@@ -457,7 +464,7 @@ owner.github.io/gloop-pop
 0–450 ms: the pieces that don't fit shake and look sad; board gloops look worried. At 450 ms the game-over panel slides up. Pressing Space, Enter or R at any point from 0 ms restarts immediately (R4: under 1 s, one tap).
 
 ### 13.3 Game-over panel
-- Title: "No room left" (Daily: "Daily #12 done"; Daily with all trays: "All 30 trays placed!")
+- Title: "No room left" (Daily: "Daily #12 done"; Daily with all trays: "All 30 trays placed!"; Zen: "Run finished")
 - Big score. Under it: "Best 14,210" or, if new, a gold "New best!" badge.
 - Up to **2 near-miss lines** (rules below).
 - Rewards row: "+142 XP" with the XP bar filling, "+55 coins". Level-ups show "Level 7!" inline.
@@ -656,7 +663,7 @@ Restart confirm (Classic with score > 0): "Start over? This run will end." butto
 Home:
 - Title logo "Gloop Pop"; level chip "Lv 7"; coins chip: a coin icon and "1,240" (aria-label "1,240 coins"; M14: a bare number did not say what it counts). The same coins chip is used on the Adventure map header.
 - Big button "Play" (resumes or starts Classic)
-- Mode cards: "Classic", "Endless. How long can you last?"; "Daily #12", "Same board for everyone today." / done: "Done · 8,450 · Next in 05:12:33"; "Zen", "No game over. Relax and pop." / locked "Reach Level 3"; "Expert", "Bigger pieces, all 7 flavours, no rescue." / locked "Reach Level 8"; "Adventure", "Levels with goals. Win up to 3 stars." / locked "Reach Level 2" (M14: the locked Adventure card showed its description and a lock, but not how to open it)
+- Mode cards: "Classic", "Endless. How long can you last?"; "Daily #12", "Same board for everyone today." / done: "Done · 8,450 · Next in 05:12:33"; "Zen", "No game over. Relax and pop." / locked "Reach Level 3"; "Expert", "Bigger pieces, all 7 flavours, no rescue." / locked "Reach Level 8"; "Adventure", "Levels with goals. Win up to 3 stars." / locked "Reach Level 2" (M14: the locked Adventure card showed its description and a lock, but not how to open it) A mode with a paused run adds the line "Paused".
 - Weekly card: "This week: Clear 150 lines", "87 / 150", "Resets in 3 days", reward line "Reward: 200 coins, 150 XP, 1 freeze"
 - Game-over XP bar labels: "Level 7" at the left end and "8" at the right end.
 - Streak: "🔥 5-day streak", freezes "❄️ 1 freeze" ; no streak: "Play today's daily to start a streak."
@@ -818,7 +825,7 @@ Pass 3 (§24.1 cut list) adds: no chests, spin wheels or random rewards; no live
 
 ---
 
-**iPhone haptics (M14 decision: not added).** Safari on iOS has no `navigator.vibrate`, so every haptic in SG §9.13.k is silent on iPhones. The only route people use is Safari 17.4+'s `<input type="checkbox" switch>`: iOS 18 plays a system tick when a *native switch is toggled*, and small libraries hide such a switch and call `.click()` on its label to get a tick. We don't use it, because: (1) it is a side effect of a form control, not a haptics API, and Apple can change it in any release (no spec, no feature test, no way to know if it fired); (2) it only fires inside a user gesture, so it can't follow our timing rule (a haptic on the impact frame, 60–450 ms after release, SG §9.13.k), only at pointerdown/up; (3) it needs a hidden focusable form control in the DOM on every tap, which screen readers can find and announce; (4) it gives one fixed tick, not our patterns. iPhone players get the snap tick sound instead (SG §13.4). On devices without `navigator.vibrate`, Settings hides the "Vibration" row so it never offers a switch that does nothing (M14.4). Revisit if WebKit ships the Vibration API or a real haptics API.
+**iPhone haptics (added 22 Dec 2026 in the iOS app; replaces the M14 decision).** The iOS app plays the SG §9.13.k patterns with Apple's Core Haptics through its own small plugin (`GloopHapticsPlugin.swift`), so iPhone players get the same pulses on the same frames as Android. In Safari the web version stays silent: Safari on iOS has no `navigator.vibrate`, and we still don't use the hidden `<input type="checkbox" switch>` trick, because it is a side effect of a form control that Apple can change, fires only inside a tap, needs a hidden control that screen readers can find, and gives one fixed tick. Those players get the snap tick sound (SG §13.4). On devices that can't vibrate (iPads, Safari), Settings hides the "Vibration" row (M14.4).
 
 ## 23. Research v2 additions (R23–R30)
 
@@ -1055,7 +1062,7 @@ Most a player can earn per day: 210 coins and 170 XP (about 4 Classic runs' wort
 - **Scoring and combo:** exactly §5 and §6. First-time discoveries (§23.2) still fire, since they are lifetime one-offs.
 - **After every placement, in this order:** (1) update goal progress; (2) if every goal is met, **the level is won**, even if the same move also leaves nothing that fits; (3) else if moves left = 0, **lost: "Out of moves"**; (4) else deal if the tray is empty; (5) else if nothing in the tray fits, **lost: "No room left"**.
 - **Give up:** pause menu "Give up" (confirm "Give up this level? It counts as a loss.") ends the attempt as a loss.
-- **Leaving:** Menu/Home or closing the tab keeps the attempt in `adventure.inProgress`. The map shows "Continue" on that level. Starting a different level discards the paused attempt with no loss recorded. This is allowed on purpose: the only thing a loss changes is the small win streak (§24.9), so there is nothing worth guarding.
+- **Leaving:** Menu/Home or closing the tab keeps the attempt in `adventure.inProgress`. The map shows "Continue" on that level. Starting a different level discards the paused attempt with no loss recorded. This is allowed on purpose: the only thing a loss changes is the small win streak (§24.9), so there is nothing worth guarding. The start card of a paused level shows "moves left" with the attempt's real number, and hides the boosters, the extra help toggle and the win streak row, because those only apply when an attempt begins.
 - **A loss costs nothing but the attempt** and resets the win streak. No lives, no energy, no wait, no coins.
 - **Unlocking levels:** winning level n (any star count) unlocks level n + 1. `frontier` = the lowest level never won (121 when all are won).
 - **Replays** of won levels are always allowed and can raise the star count.

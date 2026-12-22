@@ -8,7 +8,7 @@ describe('stage tables and mode presets', () => {
     expect(flavoursForStage(2)).toEqual([1,2,3,4,5]); expect(flavoursForStage(3)).toEqual([1,2,3,4,5,6]); expect(flavoursForStage(5)).toHaveLength(7);
   });
   it('uses specified F2 probabilities and mode differences', () => {
-    expect([1,2,3,4,5,6].map(f2Probability)).toEqual([1,1,0.5,0,0,0]);
+    expect([1,2,3,4,5,6].map(f2Probability)).toEqual([1,1,0.5,0.35,0.35,0.35]);
     expect(MODES.classic.rescue).toBe(true); expect(MODES.expert.f2Probability(1)).toBe(0.9); expect(MODES.expert.f2Probability(6)).toBe(0.9);
     expect(MODES.zen.f2Probability(6)).toBe(1); expect(MODES.daily.maxTrays).toBe(30);
     expect(weightsForStage(1).Dot).toBe(6); expect(weightsForStage(3, true).Dot).toBe(3);

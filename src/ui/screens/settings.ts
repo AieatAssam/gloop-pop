@@ -2,6 +2,7 @@
 import type { SaveV2 } from '../../meta/saveSchema';
 import { S } from '../strings';
 import { el } from '../dom';
+import { supportsVibration } from '../../platform/haptics';
 
 export interface SettingsActions {
   change(key: 'sfx' | 'music' | 'haptics' | 'cbPatterns', value: boolean): void;
@@ -19,7 +20,7 @@ export function createSettingsScreen(save: SaveV2, actions: SettingsActions): HT
   const musicToggle = toggleRow(S.settingMusic, save.settings.music, (value) => actions.change('music', value));
   list.append(sfxToggle, volumeRow(S.settingSfxVolume, save.settings.sfxVolume, !save.settings.sfx, 'sfxVolume', (key, value, commit) => actions.volume(key, value, commit)), musicToggle,
     volumeRow(S.settingMusicVolume, save.settings.musicVolume, !save.settings.music, 'musicVolume', (key, value, commit) => actions.volume(key, value, commit)),
-    ...(typeof navigator.vibrate === 'function' ? [toggleRow(S.settingVibration, save.settings.haptics, (value) => actions.change('haptics', value))] : []),
+    ...(supportsVibration() ? [toggleRow(S.settingVibration, save.settings.haptics, (value) => actions.change('haptics', value))] : []),
     selectRow(S.settingReduceMotion, [[S.settingMatchDevice, 'system'], [S.settingOn, 'on'], [S.settingOff, 'off']], save.settings.reducedMotion, (value) => actions.reduce(value as 'system' | 'on' | 'off')),
     toggleRow(S.settingPatterns, save.settings.cbPatterns, (value) => actions.change('cbPatterns', value)));
   // Keep the native slider enabled state in sync immediately when its toggle changes.
@@ -40,5 +41,5 @@ function volumeRow(label: string, value: number, disabled: boolean, key: 'sfxVol
   slider.addEventListener('change', () => { window.clearTimeout(timer); const percent = Number(slider.value); change(key, percent / 100, true); }); row.append(text, slider, output); return row;
 }
 function selectRow(label: string, options: readonly [string, string][], value: string, change: (value: string) => void): HTMLElement { const row = document.createElement('label'); row.className = 'settings-row'; const text = document.createElement('span'); text.textContent = label; const select = document.createElement('select'); select.setAttribute('aria-label', label); for (const [name, id] of options) { const option = document.createElement('option'); option.value = id; option.textContent = name; select.append(option); } select.value = value; select.addEventListener('change', () => change(select.value)); row.append(text, select); return row; }
-function confirmReset(panel: HTMLElement, reset: () => void): void { const copy = document.createElement('p'); copy.className = 'rescue-copy'; copy.textContent = S.resetConfirm; const confirm = button(S.deleteEverything, 'button button--danger', reset); const cancel = button(S.cancel, 'button button--secondary', () => { copy.remove(); confirm.remove(); cancel.remove(); }); panel.append(copy, confirm, cancel); }
+function confirmReset(panel: HTMLElement, reset: () => void): void { if (panel.querySelector('.reset-copy')) return; const copy = document.createElement('p'); copy.className = 'rescue-copy reset-copy'; copy.textContent = S.resetConfirm; const confirm = button(S.deleteEverything, 'button button--danger', reset); const cancel = button(S.cancel, 'button button--secondary', () => { copy.remove(); confirm.remove(); cancel.remove(); }); panel.append(copy, confirm, cancel); cancel.scrollIntoView?.({ block: 'end' }); }
 function button(label: string, className: string, action: () => void): HTMLButtonElement { const value = el('button', className, label); value.addEventListener('click', action); return value; }

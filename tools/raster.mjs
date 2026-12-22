@@ -60,7 +60,7 @@ export function createRaster(width, height) {
         return a.map((value, channel) => value + (b[channel] - value) * ratio);
       }, (px, py) => (px - cx) ** 2 + (py - cy) ** 2 <= radius ** 2, cx - radius, cy - radius, cx + radius, cy + radius);
     },
-    encodePNG() { return encodePNG(width, height, data, pixelWidth); },
+    encodePNG(opaque = false) { return encodePNG(width, height, data, pixelWidth, opaque ? 3 : 4); },
   };
 }
 
@@ -85,17 +85,18 @@ function blend(data, index, source) {
   data[index + 3] = alpha + data[index + 3] * inverse;
 }
 
-function encodePNG(width, height, data, pixelWidth) {
-  const rows = Buffer.alloc(height * (width * 4 + 1));
+// channels 3 writes RGB without alpha, which the App Store requires for the app icon.
+function encodePNG(width, height, data, pixelWidth, channels = 4) {
+  const rows = Buffer.alloc(height * (width * channels + 1));
   for (let y = 0; y < height; y += 1) {
-    const rowStart = y * (width * 4 + 1); rows[rowStart] = 0;
-    for (let x = 0; x < width; x += 1) for (let channel = 0; channel < 4; channel += 1) {
+    const rowStart = y * (width * channels + 1); rows[rowStart] = 0;
+    for (let x = 0; x < width; x += 1) for (let channel = 0; channel < channels; channel += 1) {
       let sum = 0;
       for (let sy = 0; sy < SCALE; sy += 1) for (let sx = 0; sx < SCALE; sx += 1) sum += data[((y * SCALE + sy) * pixelWidth + x * SCALE + sx) * 4 + channel];
-      rows[rowStart + 1 + x * 4 + channel] = Math.round(sum / (SCALE * SCALE) * 255);
+      rows[rowStart + 1 + x * channels + channel] = Math.round(sum / (SCALE * SCALE) * 255);
     }
   }
-  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header.set([8,6,0,0,0], 8);
+  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header.set([8,channels === 3 ? 2 : 6,0,0,0], 8);
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 

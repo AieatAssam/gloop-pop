@@ -86,7 +86,7 @@ describe('fair tray generator', () => {
       "crowded classic S2: 9/5 13/1 0/5 a15 rng 2092907937",
       "crowded classic S3: 16/2 12/4 1/5 a8 rng 1669597180",
       "crowded classic S4: 28/4 10/6 13/5 a6 rng 1754021835",
-      "crowded classic S5: 29/1 2/4 11/6 a4 rng 2321003277",
+      "crowded classic S5: 25/1 23/2 13/4 a30 fb rng 2996942205",
       "crowded classic S6: 31/4 30/6 13/6 a3 rng 1810642731",
       "crowded expert S5: 7/5 0/3 0/7 a30 fb rng 1324334508",
       "crowded expert S6: 8/3 13/1 0/3 a30 fb rng 777785365",

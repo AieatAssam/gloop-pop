@@ -38,4 +38,7 @@ describe('achievements',()=>{
   const prior=defaultSave();prior.owned.themes=save.owned.themes;prior.owned.skins=save.owned.skins;prior.owned.pops=save.owned.pops.slice(0,6);prior.achievements.collector=1;
   expect(sanitize(prior).achievements.collector).toBe(1);
  });
+ it('unlocks Weekly Winner from the claimed weekly goal in the save',()=>{
+  const save=defaultSave();save.weekly.claimed=true;expect(grantAchievements(save).save.achievements.weekly1).toBe(1);
+ });
 });

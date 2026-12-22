@@ -65,6 +65,14 @@ describe('sample event mapping', () => {
     expect(fixture.playSegment).toHaveBeenNthCalledWith(2, 'chime', expect.objectContaining({ gain: 10 ** (-14 / 20), group: 'ladder' }));
   });
 
+  it('plays the cube crack and removal at their SG §20.1 rates and gains without cutting the placement thud', () => {
+    sfx.cubeCrack();
+    expect(fixture.playSegment).toHaveBeenNthCalledWith(1, 'place1', expect.objectContaining({ rate: 1.4, gain: 10 ** (-14 / 20), priority: 'coin' }));
+    sfx.cubePop();
+    expect(fixture.playSegment).toHaveBeenNthCalledWith(2, 'pop1', expect.objectContaining({ gain: 10 ** (-12 / 20), group: 'pop', priority: 'pop' }));
+    expect((fixture.playSegment.mock.calls[1]?.[1] as { rate: number }).rate).toBeCloseTo(1.2);
+  });
+
   it('deals three no-repeat variants in tray timing order', () => {
     sfx.deal();
     expect(fixture.playSegment).toHaveBeenCalledTimes(3);

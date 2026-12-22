@@ -87,6 +87,12 @@ export function step(state: GameState, action: Action): { state: GameState; even
   events.push({ type: 'scored', points: scored.points, parts: scored.parts, combo: next.combo, mult: scored.mult });
   events.push(...comboResult.events);
   if (resolved.allClear) events.push({ type: 'allClear' });
+  if (next.daily) {
+    const tray = next.traysDealt - 1; const lines = resolved.rows.length + resolved.cols.length;
+    const trayLines = Array.from({ length: next.traysDealt }, (_, index) => next.daily?.trayLines?.[index] ?? 0); trayLines[tray] = (trayLines[tray] ?? 0) + lines;
+    const traySpecial = Array.from({ length: next.traysDealt }, (_, index) => next.daily?.traySpecial?.[index] ?? false); if (resolved.allClear || resolved.popped.some((gloop) => gloop.size >= 15)) traySpecial[tray] = true;
+    next.daily = { ...next.daily, trayLines, traySpecial };
+  }
   if (next.goals) {
     const oldScore = state.score; const passed = targetsPassed(oldScore, next.score);
     for (const target of passed) events.push({ type: 'targetReached', target, index: next.goals.targetsHit++ });

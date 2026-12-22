@@ -11,7 +11,9 @@ import { BOOSTERS, buyBooster, type BoosterSelection } from '../meta/boosters';
 import type { SaveV2 } from '../meta/saveSchema';
 import { iconMarkup } from './icons';
 
-export function createLevelCard(def: LevelDef, actions: { play(selection?: BoosterSelection, assist?: boolean): void; back(): void; bought?(name: string, save: SaveV2): void }, context: { save?: SaveV2; streak?: number; lossRun?: number } = {}): HTMLElement {
+export function createLevelCard(def: LevelDef, actions: { play(selection?: BoosterSelection, assist?: boolean): void; back(): void; bought?(name: string, save: SaveV2): void }, context: { save?: SaveV2; streak?: number; lossRun?: number; /** Moves left in this level's paused attempt, which Play continues. */ pausedMoves?: number } = {}): HTMLElement {
+  // spec-note: Boosters, extra help and the win-streak bonus only apply when an attempt begins, so the card for a paused attempt leaves them out and shows its real moves.
+  const resuming = context.pausedMoves !== undefined;
   let save = context.save ?? defaultSave(); const streak = context.streak ?? save.adventure.winStreak; const frontier = def.n === save.adventure.frontier;
   const selection: BoosterSelection = {}; let assist = false;
   const params = levelParams(def.n); const shade = document.createElement('div'); shade.className = 'adventure-modal-shade';
@@ -24,22 +26,22 @@ export function createLevelCard(def: LevelDef, actions: { play(selection?: Boost
   const goals = document.createElement('div'); goals.className = 'adventure-card-goals';
   for (const goal of def.goals) goals.append(goalRow(goal, params.hardCubes > 0));
   const tip = S.adventureTip(def.n); if (tip) { const note = document.createElement('p'); note.className = 'adventure-tip'; note.textContent = tip; body.append(title, goals, note); } else body.append(title, goals);
-  const moves = document.createElement('div'); moves.className = 'adventure-moves-row'; const label = document.createElement('span'); label.textContent = S.moves; const count = document.createElement('strong'); const baseBonus = frontier ? Math.min(2, streak) : 0; count.textContent = moveCount(def.moves, baseBonus); moves.append(label, count);
+  const moves = document.createElement('div'); moves.className = 'adventure-moves-row'; const label = document.createElement('span'); label.textContent = resuming ? S.movesLeft : S.moves; const count = document.createElement('strong'); const baseBonus = frontier ? Math.min(2, streak) : 0; count.textContent = context.pausedMoves !== undefined ? formatNumber(context.pausedMoves) : moveCount(def.moves, baseBonus); moves.append(label, count);
   const thresholdLine = document.createElement('div'); thresholdLine.className = 'adventure-threshold-line';
   for (const [starCount, text] of [[2, S.starsTwo(def.s2)], [3, S.starsThree(def.s3)]] as const) { const row = document.createElement('div'); row.className = 'adventure-threshold-row'; const stars = document.createElement('span'); stars.className = 'adventure-threshold-stars'; stars.textContent = '★'.repeat(starCount); stars.setAttribute('aria-hidden', 'true'); const copy = document.createElement('small'); copy.textContent = text; row.append(stars, copy); thresholdLine.append(row); }
   body.append(moves, thresholdLine);
-  if (frontier && streak > 0) {
+  if (!resuming && frontier && streak > 0) {
     const row = document.createElement('div'); row.className = 'adventure-streak-row'; const pips = document.createElement('span'); pips.className = 'adventure-flame-pips'; pips.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < 3; index += 1) { const pip = document.createElement('span'); pip.className = `adventure-flame-pip${index < Math.min(3, streak) ? ' is-earned' : ''}`; pip.innerHTML = iconMarkup('flame'); pips.append(pip); }
     const text = document.createElement('strong'); text.textContent = streak >= 3 ? S.winStreakShuffle(streak) : S.winStreakBonus(streak); row.append(pips, text);
     if (!save.ui.seenTips.includes('adventureStreakBonus')) { const caption = document.createElement('small'); caption.textContent = S.streakBonusCaption; row.append(caption); } body.append(row);
   }
-  if ((context.lossRun ?? 0) >= 3) {
+  if (!resuming && (context.lossRun ?? 0) >= 3) {
     const row = document.createElement('div'); row.className = 'adventure-assist-row'; const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'settings-toggle'; toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-checked', 'false'); toggle.setAttribute('aria-label', S.assist); toggle.addEventListener('click', () => { assist = !assist; toggle.setAttribute('aria-checked', String(assist)); updateMoves(); });
     row.addEventListener('click', (event) => { if (!(event.target as Element).closest('button')) toggle.click(); });
     const copy = document.createElement('span'); const name = document.createElement('strong'); name.textContent = S.assist; const caption = document.createElement('small'); caption.textContent = S.assistCaption; copy.append(name, caption); row.append(toggle, copy); body.append(row);
   }
-  const balance = document.createElement('div'); balance.className = 'adventure-coin-balance'; balance.textContent = S.coinBalance(save.profile.coins); body.append(balance);
+  const balance = document.createElement('div'); balance.className = 'adventure-coin-balance'; balance.textContent = S.coinBalance(save.profile.coins); if (!resuming) body.append(balance);
   const boosterRow = document.createElement('div'); boosterRow.className = 'adventure-booster-row'; const purchaseTiles: { id: 'moves' | 'shuffle' | 'pop'; price: number; tile: HTMLButtonElement; buy: HTMLSpanElement }[] = [];
   for (const item of [{ id: 'moves', name: S.boosterMoves, description: S.boosterMovesDescription }, { id: 'shuffle', name: S.boosterShuffle, description: S.boosterShuffleDescription }, { id: 'pop', name: S.boosterPop, description: S.boosterPopDescription }] as const) {
     const price = BOOSTERS.find((booster) => booster.id === item.id)!.price;
@@ -70,7 +72,7 @@ export function createLevelCard(def: LevelDef, actions: { play(selection?: Boost
     }
     const description = document.createElement('small'); description.className = 'adventure-booster-description'; description.textContent = item.description; tile.append(description); boosterRow.append(tile);
   }
-  body.append(boosterRow); const captions = document.createElement('div'); captions.className = 'adventure-booster-captions'; const freeText = document.createElement('small'); freeText.textContent = S.boosterCaptionWin; const returnText = document.createElement('small'); returnText.textContent = S.boosterCaptionReturn; captions.append(freeText, returnText); body.append(captions);
+  const captions = document.createElement('div'); captions.className = 'adventure-booster-captions'; const freeText = document.createElement('small'); freeText.textContent = S.boosterCaptionWin; const returnText = document.createElement('small'); returnText.textContent = S.boosterCaptionReturn; captions.append(freeText, returnText); if (!resuming) body.append(boosterRow, captions);
   const actionsRow = document.createElement('div'); actionsRow.className = 'adventure-card-actions'; const play = makeButton(S.levelPlay, 'button button--primary', () => actions.play(selection, assist)); const back = makeButton(S.backToMap, 'text-button', () => actions.back()); actionsRow.append(play, back);
   panel.append(body, actionsRow); shade.append(panel); requestAnimationFrame(() => play.focus());
   const key = (event: KeyboardEvent): void => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); actions.back(); } else if ((event.key === 'Enter' || event.key === ' ') && !(event.target instanceof Element && event.target.closest('button'))) { event.preventDefault(); actions.play(selection, assist); } };

@@ -12,7 +12,7 @@ describe('greedy simulation', () => {
   });
   it('produces a repeatable game for a seed', () => {
     const result = runSimGame('golden');
-    expect(result).toEqual({ placements: 84, score: 8921, stage: 4, f2Fallbacks: 0, trays: 28, truncated: false });
+    expect(result).toEqual({ placements: 85, score: 8924, stage: 4, f2Fallbacks: 0, trays: 28, truncated: false });
     expect(runSimGame('golden')).toEqual(result);
   });
   it('plays one of its top 3 safe moves, never a move that strands another tray piece when it can avoid it', () => {

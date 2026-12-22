@@ -18,6 +18,9 @@ export interface Layout {
   gaps: { a: number; b: number; c: number };
 }
 
+/** Scale of the SG §15.2 landscape reference (560 px board); 1 in portrait. */
+export function landscapeScale(layout: Layout): number { return layout.portrait ? 1 : layout.board.width / 560; }
+
 export interface SafeInsets { top?: number; bottom?: number }
 
 export function computeLayout(width: number, height: number, safe: SafeInsets = {}, hasGoalStrip = false): Layout {

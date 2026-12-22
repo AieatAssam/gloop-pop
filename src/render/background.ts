@@ -1,16 +1,15 @@
 // SG §7.1, §7.3, §14: layered, palette-driven theme backgrounds.
 import { PALETTE, type ThemeKey, type ThemeColours } from './palette';
-import { withAlpha } from './colour';
+import { mix, withAlpha } from './colour';
 import { createCosmeticRng } from './cosmeticRng';
 import { easeInOutSine } from './easing';
+import { drawSceneLife, paintScene, type SceneFrame } from './scenery';
 import type { Layout } from './layout';
 import { allowFlashStart } from './fx/flashLimiter';
 
-interface Dot { x: number; y: number; radius: number; phase: number; period: number; twinkle: boolean }
-interface Jar { x: number; y: number; width: number; height: number; lid: number; row: number }
 interface FloatLight { x: number; y: number; radius: number; speed: number; phase: number; colourIndex: number }
-interface Sprinkle { x: number; y: number; speed: number; phase: number; colour: string }
-const DRAW_LAYERS = { starCount: 110, shelfRows: 2, bokehCount: 18, sprinkleCount: 8, twinkleMin: 1500, twinkleRange: 2500 } as const;
+interface Sprinkle { x: number; y: number; phase: number; turn: number; size: number; colour: string }
+const BOKEH_COUNT = 18; const SPRINKLE_COUNT = 8; const MOON_DPR = 2;
 
 export interface Background {
   setTheme(theme: ThemeKey, elapsedMs: number): void;
@@ -20,379 +19,129 @@ export interface Background {
   setReducedMotion(enabled: boolean): void;
 }
 
-const stars: Dot[] = [];
-const jars: Jar[] = [];
-const bokeh: FloatLight[] = [];
-const sprinkles: Sprinkle[] = [];
-const random = createCosmeticRng(0x47504f50);
+const bokeh: FloatLight[] = []; const sprinkles: Sprinkle[] = []; const random = createCosmeticRng(0x47504f50);
 const sprinkleColours = [PALETTE.flavour.cherry.base, PALETTE.flavour.lemon.base, PALETTE.flavour.blueberry.base, PALETTE.flavour.apple.base];
+for (let i = 0; i < BOKEH_COUNT; i += 1) bokeh.push({ x: random(), y: 0.22 + random() * 0.78, radius: 18 + random() * 46, speed: 4 + random() * 6, phase: random() * Math.PI * 2, colourIndex: i % 3 });
+for (let i = 0; i < SPRINKLE_COUNT; i += 1) sprinkles.push({ x: i % 2 === 0 ? random() * 0.1 : 0.9 + random() * 0.1, y: 0.66 + random() * 0.32, phase: random() * Math.PI * 2, turn: random() * Math.PI, size: 0.7 + random() * 0.8, colour: sprinkleColours[i % sprinkleColours.length]! });
 
-for (let i = 0; i < DRAW_LAYERS.starCount; i += 1) stars.push({ x: random(), y: random() * 0.55, radius: 0.6 + random(), phase: random() * Math.PI * 2, period: DRAW_LAYERS.twinkleMin + random() * DRAW_LAYERS.twinkleRange, twinkle: random() < 0.2 });
-for (let row = 0; row < DRAW_LAYERS.shelfRows; row += 1) {
-  const count = 7 + Math.floor(random() * 3);
-  const width = 1 / count;
-  for (let i = 0; i < count; i += 1) {
-    const jarWidth = 0.09 + random() * 0.07;
-    jars.push({ x: (i + 0.5 + (random() - 0.5) * 0.28) * width, y: row === 0 ? 0.3 : 0.48, width: jarWidth, height: 0.12 + random() * 0.1, lid: 0.018 + random() * 0.012, row });
-  }
+/** The scene stands on the board's top edge in portrait and low on the screen in landscape. */
+export function sceneFrame(width: number, height: number, layout: Layout, theme: ThemeKey): SceneFrame {
+  const portrait = layout.portrait; const u = portrait ? Math.max(0.8, width / 393) : Math.max(0.7, height / 800); const base = portrait ? layout.board.y + 4 * u : height * 0.76;
+  return { width, height, base, u, portrait, lightX: moonX(width, layout, theme) };
 }
-for (let i = 0; i < DRAW_LAYERS.bokehCount; i += 1) bokeh.push({ x: random(), y: 0.22 + random() * 0.78, radius: 18 + random() * 46, speed: 4 + random() * 6, phase: random() * Math.PI * 2, colourIndex: i % 3 });
-for (let i = 0; i < DRAW_LAYERS.sprinkleCount; i += 1) sprinkles.push({ x: i % 2 === 0 ? random() * 0.12 : 0.88 + random() * 0.12, y: 0.45 + random() * 0.52, speed: 3 + random() * 3, phase: random() * Math.PI * 2, colour: sprinkleColours[i % sprinkleColours.length]! });
+function moonX(width: number, layout: Layout, theme: ThemeKey): number {
+  if (layout.portrait) return width * (theme === 'sunset' || theme === 'dawn' ? 0.7 : 0.82);
+  return theme === 'sunset' ? (layout.board.x + layout.board.width + layout.tray.x) / 2 : /* The sun sets in the gap between the board and the tray. */ (layout.board.x + layout.board.width + layout.tray.x + layout.tray.width / 2) / 2 + layout.tray.width * 0.1;
+}
+/** SG §7.3: the light climbs one step per stage, inside the part of the sky that the layout leaves free. */
+function moonY(stage: number, layout: Layout, radius: number, frame: SceneFrame, theme: ThemeKey): number {
+  if (theme === 'sunset') return frame.portrait ? frame.base - 78 * frame.u - (stage - 1) * 3 * frame.u : frame.base - 60 * frame.u;
+  const high = layout.portrait ? layout.topBar.y + layout.topBar.height + radius + 10 * frame.u : radius + 12 * frame.u; const low = layout.portrait ? Math.max(layout.topBar.y + layout.topBar.height + radius + 2 * frame.u, layout.board.y - radius - 60 * frame.u) : Math.max(high, layout.tray.y - radius - 6 * frame.u); // Clear of the goal chips and of the tray panel.
+  if (theme === 'kitchen') return high + radius * 0.6; const t = [0, 0.26, 0.5, 0.71, 0.87, 1][stage - 1]!; return low + (high - low) * t;
+}
 
 export function createBackground(themeId: ThemeKey = 'midnight'): Background {
-  let selectedId = themeId;
-  let selected = PALETTE.theme[selectedId];
-  let themeChangedAt = -1000;
-  const cache = document.createElement('canvas');
-  const silhouetteCache = document.createElement('canvas');
-  let cacheContext = cache.getContext('2d');
-  let previousSilhouette: HTMLCanvasElement | undefined;
-  let cacheWidth = 0;
-  let cacheHeight = 0;
-  let cachedBoard: Layout['board'] | undefined;
-  let cachedStage = 1;
-  let moonStage = 1;
-  let moonFrom = 0.26;
-  let moonTarget = 0.26;
-  let moonStarted = 0;
-  const sprites = new Map<string, HTMLCanvasElement>();
-  let transitionCanvas: HTMLCanvasElement | undefined;
-  let reactionAt = -1; let reactionKind: 'clear' | 'combo' | 'tier4' | 'big' | 'huge' | 'mega' | 'allClear' | 'gameOver' = 'clear'; let reactionColour: string = selected.horizon;
-  let reducedMotion = false;
-  let showAllClearFlash = false;
-  let lastClearAt = -1;
-
-  const makeSprite = (colour: string, radius: number): HTMLCanvasElement => {
-    const size = Math.ceil(radius * 2);
-    const sprite = document.createElement('canvas');
-    sprite.width = size;
-    sprite.height = size;
-    const ctx = sprite.getContext('2d');
-    if (ctx) {
-      const gradient = ctx.createRadialGradient(radius, radius, 0, radius, radius, radius);
-      gradient.addColorStop(0, withAlpha(colour, 0.18));
-      gradient.addColorStop(1, withAlpha(colour, 0));
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, size, size);
-    }
-    return sprite;
-  };
-  for (const colour of [selected.bokehA, selected.bokehB, selected.bokehC]) sprites.set(colour, makeSprite(colour, 64));
-  for (const colour of sprinkleColours) sprites.set(`sprinkle:${colour}`, makeSprinkleSprite(colour));
-
+  let selectedId = themeId; let selected = PALETTE.theme[selectedId]; let themeChangedAt = -1000;
+  const cache = document.createElement('canvas'); let cacheContext = cache.getContext('2d'); let cacheWidth = 0; let cacheHeight = 0; let cachedBoard: Layout['board'] | undefined; let cachedStage = 1; let previous: HTMLCanvasElement | undefined; const land = document.createElement('canvas'); let hasLand = false; let landHeight = 1;
+  let moonStage = 1; let moonFrom = 0; let moonStarted = -1e6; const sprites = new Map<string, HTMLCanvasElement>();
+  let reactionAt = -1; let reactionKind: 'clear' | 'combo' | 'tier4' | 'big' | 'huge' | 'mega' | 'allClear' | 'gameOver' = 'clear'; let reactionColour: string = selected.horizon; let reducedMotion = false; let showAllClearFlash = false; let lastClearAt = -1; let stillAt = 0;
+  const rebuildSprites = (): void => { sprites.clear(); for (const colour of [selected.bokehA, selected.bokehB, selected.bokehC]) sprites.set(colour, makeBokehSprite(colour)); for (const colour of sprinkleColours) sprites.set(`sprinkle:${colour}`, makeSprinkleSprite(colour)); };
+  rebuildSprites();
   return {
     setTheme(theme, elapsedMs) {
       if (theme === selectedId) return;
-      if (cacheWidth > 0 && cacheHeight > 0) {
-        transitionCanvas = document.createElement('canvas'); transitionCanvas.width = cacheWidth; transitionCanvas.height = cacheHeight;
-        const transitionContext = transitionCanvas.getContext('2d');
-        if (transitionContext) transitionContext.drawImage(cache, 0, 0);
-      }
-      if (silhouetteCache.width > 0 && silhouetteCache.height > 0) {
-        previousSilhouette = document.createElement('canvas'); previousSilhouette.width = silhouetteCache.width; previousSilhouette.height = silhouetteCache.height;
-        previousSilhouette.getContext('2d')?.drawImage(silhouetteCache, 0, 0);
-      }
-      selectedId = theme;
-      selected = PALETTE.theme[theme];
-      themeChangedAt = elapsedMs;
-      sprites.clear();
-      for (const colour of [selected.bokehA, selected.bokehB, selected.bokehC]) sprites.set(colour, makeSprite(colour, 64));
-      for (const colour of sprinkleColours) sprites.set(`sprinkle:${colour}`, makeSprinkleSprite(colour));
-      cacheWidth = 0;
+      if (cacheWidth > 0) { previous = document.createElement('canvas'); previous.width = cache.width; previous.height = cache.height; const kept = previous.getContext('2d'); kept?.drawImage(cache, 0, 0); if (hasLand) kept?.drawImage(land, 0, 0); }
+      selectedId = theme; selected = PALETTE.theme[theme]; themeChangedAt = elapsedMs; rebuildSprites(); cacheWidth = 0;
     },
     resize(width, height, layout) {
-      cacheWidth = Math.max(1, Math.ceil(width));
-      cacheHeight = Math.max(1, Math.ceil(height));
-      cache.width = cacheWidth;
-      cache.height = cacheHeight;
-      cacheContext = cache.getContext('2d');
-      silhouetteCache.width = cacheWidth; silhouetteCache.height = cacheHeight;
-      cachedBoard = { ...layout.board };
-      if (!cacheContext) return;
-      drawStatic(cacheContext, cacheWidth, cacheHeight, cachedBoard, selected, cachedStage);
-      const silhouetteContext = silhouetteCache.getContext('2d');
-      if (silhouetteContext) drawThemeSilhouette(silhouetteContext, cacheWidth, cacheHeight, selected, selectedId);
+      cacheWidth = Math.max(1, Math.ceil(width)); cacheHeight = Math.max(1, Math.ceil(height)); const scale = Math.min(2, Math.max(1, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
+      cache.width = Math.ceil(cacheWidth * scale); cache.height = Math.ceil(cacheHeight * scale); cacheContext = cache.getContext('2d'); cachedBoard = { ...layout.board }; if (!cacheContext) return;
+      cacheContext.setTransform(scale, 0, 0, scale, 0, 0); const frame = sceneFrame(cacheWidth, cacheHeight, layout, selectedId); paintScene(cacheContext, selectedId, selected, frame, cachedStage, 'sky');
+      hasLand = selectedId !== 'aquarium' && selectedId !== 'kitchen'; land.width = hasLand ? cache.width : 1; // On a phone only the sky above the board needs a layer of its own: lower down the land is part of the cache, so a frame copies fewer pixels.
+      landHeight = layout.portrait ? Math.min(cacheHeight, Math.ceil(layout.board.y + layout.cellSize / 2)) : cacheHeight; land.height = hasLand ? Math.round(landHeight * scale) : 1;
+      if (hasLand && landHeight < cacheHeight) { cacheContext.save(); cacheContext.beginPath(); cacheContext.rect(0, landHeight, cacheWidth, cacheHeight - landHeight); cacheContext.clip(); paintScene(cacheContext, selectedId, selected, frame, cachedStage, 'land'); cacheContext.restore(); }
+      const front = hasLand ? land.getContext('2d') : null; if (front) { front.setTransform(scale, 0, 0, scale, 0, 0); paintScene(front, selectedId, selected, frame, cachedStage, 'land'); }
     },
     draw(context, elapsedMs, layout, stage = 1) {
-      const nextStage = Math.max(1, Math.min(6, Math.floor(stage)));
-      if (nextStage !== moonStage) {
-        moonFrom = moonPosition(elapsedMs, moonStarted, moonFrom, moonTarget);
-        moonStage = nextStage;
-        moonTarget = stageY(nextStage);
-        moonStarted = elapsedMs;
-      }
-      if (nextStage !== cachedStage) {
-        cachedStage = nextStage;
-        this.resize(layout.width, layout.height, layout);
-      } else if (!cacheContext || cacheWidth !== Math.ceil(layout.width) || cacheHeight !== Math.ceil(layout.height) || !sameRect(cachedBoard, layout.board)) {
-        this.resize(layout.width, layout.height, layout);
-      }
-      const fade = Math.min(1, Math.max(0, (elapsedMs - themeChangedAt) / 400));
-      if (transitionCanvas && fade < 1) { context.save(); context.globalAlpha = 1 - fade; context.drawImage(transitionCanvas, 0, 0, layout.width, layout.height); context.restore(); }
-      if (cacheWidth > 0) { context.save(); context.globalAlpha = fade; context.drawImage(cache, 0, 0, layout.width, layout.height); context.restore(); }
-      const reactionAge = elapsedMs - reactionAt; const allClearFlash = !reducedMotion && showAllClearFlash && reactionKind === 'allClear' && reactionAge >= 0 && reactionAge < 300;
-      context.save(); context.globalAlpha = fade; drawStars(context, layout.width, layout.height, elapsedMs, selected, allClearFlash); context.restore();
-      const progress = Math.min(1, Math.max(0, (elapsedMs - moonStarted) / 2400));
-      const moonY = moonFrom + (moonTarget - moonFrom) * easeInOutSine(progress);
-      if (fade < 1 && previousSilhouette) { context.save(); context.globalAlpha = 1 - fade; context.drawImage(previousSilhouette, 0, 0, layout.width, layout.height); context.restore(); }
-      context.save(); context.globalAlpha = fade; context.drawImage(silhouetteCache, 0, 0, layout.width, layout.height);
-      drawMoon(context, layout, elapsedMs, nextStage, moonY, selected, selectedId, !reducedMotion && reactionKind === 'allClear' && reactionAge < 800 ? 2 : 1);
-      drawThemeAir(context, layout.width, layout.height, elapsedMs, selected, selectedId);
-      context.restore();
-      if (fade >= 1) { transitionCanvas = undefined; previousSilhouette = undefined; }
-      const clearBoost = lastClearAt >= 0 && elapsedMs - lastClearAt >= 0 && elapsedMs - lastClearAt < 300 ? 0.08 : 0;
-      const pulse = !reducedMotion && reactionKind === 'combo' && reactionAge >= 0 && reactionAge < 500 ? 1 + 0.25 * Math.sin(Math.PI * reactionAge / 500) : 1;
-      const speed = reactionKind === 'tier4' && reactionAge >= 0 && reactionAge < 500 ? 3 : 1;
-      drawBokeh(context, layout.width, layout.height, reducedMotion ? 0 : elapsedMs, sprites, selected, clearBoost, pulse, speed);
-      drawSprinkles(context, layout.width, layout.height, elapsedMs, sprites);
-      const age = elapsedMs - reactionAt; const duration = reducedMotion ? 200 : reactionKind === 'allClear' ? 800 : reactionKind === 'combo' ? 1200 : reactionKind === 'gameOver' ? 400 : 500;
+      const { width, height } = layout; const frame = sceneFrame(width, height, layout, selectedId); const radius = moonRadius(frame, selectedId); const nextStage = Math.max(1, Math.min(6, Math.floor(stage)));
+      const climb = (at: number): number => { const t = easeInOutSine(Math.min(1, Math.max(0, (at - moonStarted) / 2400))); const goal = moonY(moonStage, layout, radius, frame, selectedId); return t >= 1 ? goal : moonFrom + (goal - moonFrom) * t; };
+      if (nextStage !== moonStage) { moonFrom = climb(elapsedMs); moonStage = nextStage; moonStarted = elapsedMs; }
+      if (nextStage !== cachedStage || !cacheContext || cacheWidth !== Math.ceil(width) || cacheHeight !== Math.ceil(height) || !sameRect(cachedBoard, layout.board)) { cachedStage = nextStage; this.resize(width, height, layout); }
+      if (!reducedMotion) stillAt = elapsedMs; const fade = Math.min(1, Math.max(0, (elapsedMs - themeChangedAt) / 400)); const age = elapsedMs - reactionAt;
+      // The old scene stays opaque underneath while the new one fades in, so the picture never dips to black.
+      if (previous && fade < 1) context.drawImage(previous, 0, 0, width, height); else previous = undefined;
+      context.save(); context.globalAlpha = fade; context.drawImage(cache, 0, 0, width, height); context.restore();
+      // Sky, light, land: hills, roofs and clouds pass in front of the sun or moon. While a theme fades in, everything shares the fade.
+      const sparkle = !reducedMotion && showAllClearFlash && age >= 0 && age < 600 ? Math.sin(Math.PI * age / 600) : 0;
+      if (fade >= 1) drawSceneLife(context, selectedId, selected, frame, stillAt, sparkle, 'sky');
+      context.save(); context.globalAlpha = fade; if (selectedId !== 'aquarium') drawMoon(context, frame, elapsedMs, climb(elapsedMs), radius, selected, selectedId, sprites, !reducedMotion && reactionKind === 'allClear' && age < 800 ? 1.7 : 1); context.restore();
+      if (hasLand) { context.save(); context.globalAlpha = fade; context.drawImage(land, 0, 0, width, landHeight); context.restore(); }
+      if (fade >= 1) drawSceneLife(context, selectedId, selected, frame, stillAt, sparkle, 'land');
+      const clearBoost = lastClearAt >= 0 && elapsedMs - lastClearAt >= 0 && elapsedMs - lastClearAt < 300 ? 1 - (elapsedMs - lastClearAt) / 300 : 0;
+      const pulse = !reducedMotion && reactionKind === 'combo' && age >= 0 && age < 500 ? 1 + 0.25 * Math.sin(Math.PI * age / 500) : 1;
+      drawBokeh(context, width, height, stillAt, sprites, selected, fade, clearBoost, pulse); if (selectedId !== 'aquarium' && selectedId !== 'observatory' && selectedId !== 'snowglobe') drawSprinkles(context, width, height, stillAt, sprites, fade);
+      const duration = reducedMotion ? 200 : reactionKind === 'allClear' ? 800 : reactionKind === 'combo' ? 1200 : reactionKind === 'gameOver' ? 400 : 500;
       if (reactionAt >= 0 && age < duration && ['big', 'huge', 'mega', 'gameOver', 'combo', 'tier4'].includes(reactionKind)) {
         context.save(); const fadeAmount = Math.max(0, 1 - age / duration); const alpha = Math.min(0.25, (reducedMotion ? 0.08 : reactionKind === 'big' ? 0.18 : reactionKind === 'huge' ? 0.26 : reactionKind === 'mega' ? 0.36 : reactionKind === 'gameOver' ? 0.35 : 0.25) * fadeAmount);
         if (reactionKind === 'combo' || reactionKind === 'tier4') { const glow = context.createRadialGradient(layout.width * 0.5, layout.height * 0.62, 0, layout.width * 0.5, layout.height * 0.62, layout.width * 0.9); glow.addColorStop(0, withAlpha(reactionColour, alpha)); glow.addColorStop(1, withAlpha(reactionColour, 0)); context.fillStyle = glow; context.fillRect(0, layout.height * 0.36, layout.width, layout.height * 0.5); }
         else { context.globalAlpha = alpha; context.fillStyle = reactionKind === 'gameOver' ? PALETTE.ui.scrim : reactionColour; context.fillRect(0, 0, layout.width, layout.height); } context.restore();
       }
-      if (!reducedMotion && selectedId === 'midnight' && ['big', 'huge', 'mega'].includes(reactionKind) && age >= 0 && age < 400) drawJarRimFlicker(context, layout.width, layout.height, age, selected);
     },
-    react(kind, elapsedMs, flavour = 0) { reactionKind = kind; reactionAt = elapsedMs; showAllClearFlash = kind === 'allClear' && allowFlashStart(elapsedMs); if (kind !== 'gameOver') lastClearAt = elapsedMs; if (flavour > 0) reactionColour = PALETTE.flavour[(['cherry','orange','lemon','apple','blueberry','grape','bubblegum'] as const)[flavour - 1]!].glow; },
+    react(kind, elapsedMs, flavour = 0) { reactionKind = kind; reactionAt = elapsedMs; showAllClearFlash = kind === 'allClear' && allowFlashStart(elapsedMs); if (kind !== 'gameOver') lastClearAt = elapsedMs; if (flavour >= 1 && flavour <= 7) reactionColour = PALETTE.flavour[(['cherry','orange','lemon','apple','blueberry','grape','bubblegum'] as const)[flavour - 1]!].glow; },
     setReducedMotion(enabled) { reducedMotion = enabled; },
   };
 }
 
-function drawJarRimFlicker(ctx: CanvasRenderingContext2D, width: number, height: number, age: number, colours: ThemeColours): void {
-  const scale = Math.min(width, height); const desktop = width >= 900 && height / width < 1.25; const rows = desktop ? [height * 0.57, height * 0.72] : [height * 0.30, height * 0.48];
-  ctx.save(); ctx.globalAlpha = (1 - age / 400) * (0.55 + 0.45 * Math.sin(age / 34)); ctx.strokeStyle = colours.silhouetteRim; ctx.lineWidth = 2;
-  for (const jar of jars) { if (desktop && jar.x > 0.24 && jar.x < 0.76) continue; const jarWidth = Math.min(desktop ? jar.width * width * 0.72 : jar.width * width, width * (desktop ? 0.11 : 0.16)); const jarHeight = Math.min(jar.height * scale, height * 0.11); const top = rows[jar.row]! - jarHeight; const x = jar.x * width - jarWidth / 2; ctx.beginPath(); ctx.moveTo(x + jarWidth * 0.18, top + 1); ctx.quadraticCurveTo(x + jarWidth / 2, top - 2, x + jarWidth * 0.82, top + 1); ctx.stroke(); }
-  ctx.restore();
+/** A small still of a theme with its light, for the Collection. */
+export function paintThemePreview(ctx: CanvasRenderingContext2D, theme: ThemeKey, width: number, height: number): void {
+  const colours = PALETTE.theme[theme]; const frame: SceneFrame = { width, height, base: height * 0.78, u: 0.42, portrait: false, lightX: width * 0.84 };
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, width, height); ctx.clip(); paintScene(ctx, theme, colours, frame, 1, 'sky');
+  if (theme !== 'aquarium') drawMoon(ctx, frame, 0, height * 0.24, 10, colours, theme, new Map(), 1); paintScene(ctx, theme, colours, frame, 1, 'land'); ctx.restore();
 }
 
-function drawThemeSilhouette(ctx: CanvasRenderingContext2D, width: number, height: number, colours: ThemeColours, theme: ThemeKey): void {
-  if (theme === 'midnight') { drawShelves(ctx, width, height, colours); return; }
-  ctx.save(); ctx.globalAlpha *= 0.58; ctx.fillStyle = colours.silhouette; ctx.strokeStyle = withAlpha(colours.silhouetteRim, 0.62); ctx.lineWidth = 2;
-  if (theme === 'sunset') {
-    ctx.fillRect(0, height * 0.37, width, height * 0.13);
-    for (let i = 0; i < 7; i += 1) { const x = width * i / 7; ctx.fillRect(x + width * 0.018, height * 0.22 + (i % 2) * height * 0.04, width * 0.11, height * 0.28); ctx.beginPath(); ctx.moveTo(x + width * 0.018, height * 0.29); ctx.lineTo(x + width * 0.073, height * 0.21 + (i % 2) * height * 0.04); ctx.lineTo(x + width * 0.128, height * 0.29); ctx.stroke(); }
-  } else if (theme === 'aquarium') {
-    for (let i = 0; i < 12; i += 1) { const x = width * i / 11; ctx.lineWidth = width * 0.013; ctx.beginPath(); ctx.moveTo(x, height * 0.59); ctx.bezierCurveTo(x - 12, height * 0.46, x + 15, height * 0.37, x, height * (0.28 + (i % 3) * 0.035)); ctx.stroke(); }
-    ctx.fillRect(0, height * 0.57, width, height * 0.06);
-  } else if (theme === 'observatory') {
-    ctx.beginPath(); ctx.arc(width * 0.5, height * 0.39, Math.min(width, height) * 0.17, Math.PI, 0); ctx.fill(); ctx.fillRect(width * 0.33, height * 0.39, width * 0.34, height * 0.08);
-    ctx.beginPath(); ctx.moveTo(0, height * 0.51); ctx.quadraticCurveTo(width * 0.25, height * 0.39, width * 0.5, height * 0.51); ctx.quadraticCurveTo(width * 0.8, height * 0.42, width, height * 0.51); ctx.lineTo(width, height * 0.55); ctx.lineTo(0, height * 0.55); ctx.fill();
-  } else if (theme === 'kitchen') {
-    ctx.fillRect(0, height * 0.36, width, height * 0.025);
-    for (let i = 0; i < 8; i += 1) { const x = width * (0.08 + i * 0.12); ctx.beginPath(); ctx.ellipse(x, height * 0.34, width * 0.035, height * 0.025, 0, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - width * 0.03, height * 0.34); ctx.lineTo(x - width * 0.025, height * 0.29); ctx.lineTo(x + width * 0.025, height * 0.29); ctx.lineTo(x + width * 0.03, height * 0.34); ctx.stroke(); }
-  } else if (theme === 'snowglobe') {
-    for (let i = 0; i < 9; i += 1) { const x = width * i / 8; const base = height * (0.52 + (i % 2) * 0.04); ctx.beginPath(); ctx.moveTo(x - width * 0.055, base); ctx.lineTo(x, base - height * 0.22); ctx.lineTo(x + width * 0.055, base); ctx.fill(); }
-    ctx.fillRect(width * 0.47, height * 0.42, width * 0.08, height * 0.1);
-  } else {
-    ctx.beginPath(); ctx.moveTo(0, height * 0.52); ctx.quadraticCurveTo(width * 0.22, height * 0.36, width * 0.46, height * 0.51); ctx.quadraticCurveTo(width * 0.72, height * 0.35, width, height * 0.5); ctx.lineTo(width, height * 0.56); ctx.lineTo(0, height * 0.56); ctx.fill();
-    for (let i = 0; i < 16; i += 1) { const x = width * i / 16; ctx.strokeRect(x, height * 0.47, 2, height * 0.09); }
+function moonRadius(frame: SceneFrame, theme: ThemeKey): number { return (frame.portrait ? 25 : 44) * frame.u * (theme === 'sunset' ? 1.25 : 1); }
+/** The moon, sun, planet or lamp, painted once. The sprite is four radii wide. */
+function makeMoonSprite(radius: number, c: ThemeColours, theme: ThemeKey): HTMLCanvasElement {
+  const sprite = document.createElement('canvas'); const size = Math.ceil(radius * 4 * MOON_DPR); sprite.width = size; sprite.height = size; const ctx = sprite.getContext('2d'); if (!ctx) return sprite; ctx.scale(MOON_DPR, MOON_DPR); ctx.translate(radius * 2, radius * 2); const r = radius; const disc = new Path2D(); disc.arc(0, 0, r, 0, Math.PI * 2); const spots = createCosmeticRng(0x3001);
+  if (theme === 'kitchen') {
+    const shade = ctx.createLinearGradient(-r, 0, r, 0); shade.addColorStop(0, c.frameDark); shade.addColorStop(0.35, mix(c.frameLight, c.moon, 0.3)); shade.addColorStop(1, c.frameDark);
+    ctx.fillStyle = shade; ctx.beginPath(); ctx.moveTo(-r * 0.2, -r * 0.75); ctx.bezierCurveTo(-r * 0.35, -r * 0.35, -r * 1.1, -r * 0.2, -r * 1.15, r * 0.25); ctx.lineTo(r * 1.15, r * 0.25); ctx.bezierCurveTo(r * 1.1, -r * 0.2, r * 0.35, -r * 0.35, r * 0.2, -r * 0.75); ctx.fill();
+    ctx.fillStyle = c.horizon; ctx.beginPath(); ctx.ellipse(0, r * 0.25, r * 1.15, r * 0.17, 0, 0, Math.PI * 2); ctx.fill(); const bulb = ctx.createRadialGradient(0, r * 0.34, 0, 0, r * 0.34, r * 0.4); bulb.addColorStop(0, PALETTE.light.specular); bulb.addColorStop(0.5, c.moon); bulb.addColorStop(1, withAlpha(c.moon, 0)); ctx.fillStyle = bulb; ctx.fillRect(-r, -r * 0.1, r * 2, r); return sprite;
   }
-  ctx.restore();
+  if (theme === 'sunset' || theme === 'dawn') { const sun = ctx.createRadialGradient(0, 0, 0, 0, 0, r); sun.addColorStop(0, PALETTE.light.specular); sun.addColorStop(0.55, c.moon); sun.addColorStop(1, mix(c.moon, c.horizon, 0.65)); ctx.fillStyle = sun; ctx.fill(disc); return sprite; }
+  const ring = (front: boolean): void => { ctx.save(); ctx.rotate(-0.36); for (const [size2, w, alpha] of [[1.42, 0.09, 0.5], [1.6, 0.16, 0.85], [1.82, 0.06, 0.4]] as const) { ctx.strokeStyle = withAlpha(mix(c.moon, c.bokehB, 0.3), alpha); ctx.lineWidth = r * w; ctx.beginPath(); ctx.ellipse(0, 0, r * size2, r * size2 * 0.27, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); ctx.stroke(); } ctx.restore(); };
+  if (theme === 'observatory') ring(false);
+  ctx.save(); ctx.clip(disc); const body = ctx.createRadialGradient(-r * 0.3, -r * 0.34, r * 0.05, 0, 0, r * 1.15); const planet = theme === 'observatory'; body.addColorStop(0, planet ? c.moon : mix(c.moon, PALETTE.light.specular, 0.55)); body.addColorStop(0.55, planet ? mix(c.bokehA, c.moon, 0.42) : c.moon); body.addColorStop(1, mix(planet ? c.bokehA : c.moon, c.skyBottom, planet ? 0.72 : 0.5)); ctx.fillStyle = body; ctx.fillRect(-r, -r, r * 2, r * 2);
+  if (planet) { ctx.rotate(-0.36); for (let i = 0; i < 9; i += 1) { ctx.fillStyle = withAlpha(i % 2 ? c.bokehB : c.moon, 0.1 + spots() * 0.18); ctx.beginPath(); ctx.ellipse(0, (-0.85 + i * 0.21) * r, r * 1.2, r * (0.04 + spots() * 0.07), 0, 0, Math.PI * 2); ctx.fill(); } ctx.rotate(0.36); }
+  else { for (const [x, y, s] of [[-0.28, -0.2, 0.36], [0.1, -0.36, 0.24], [0.26, 0.02, 0.3], [-0.12, 0.3, 0.28], [0.4, 0.4, 0.18]] as const) { const sea = ctx.createRadialGradient(x * r, y * r, 0, x * r, y * r, s * r); sea.addColorStop(0, withAlpha(c.skyBottom, 0.24)); sea.addColorStop(0.6, withAlpha(c.skyBottom, 0.15)); sea.addColorStop(1, withAlpha(c.skyBottom, 0)); ctx.fillStyle = sea; ctx.fillRect(-r, -r, r * 2, r * 2); }
+    for (let i = 0; i < 16; i += 1) { const a = spots() * Math.PI * 2; const d = Math.sqrt(spots()) * 0.86 * r; const s = (0.03 + spots() ** 2 * 0.09) * r; const x = Math.cos(a) * d; const y = Math.sin(a) * d; ctx.fillStyle = withAlpha(c.skyBottom, 0.16); ctx.beginPath(); ctx.arc(x, y, s, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = withAlpha(PALETTE.light.specular, 0.4); ctx.lineWidth = Math.max(0.4, s * 0.26); ctx.beginPath(); ctx.arc(x, y, s, 0.2, 2.2); ctx.stroke(); } }
+  ctx.restore(); if (planet) ring(true); return sprite;
 }
-
-function drawThemeAir(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, colours: ThemeColours, theme: ThemeKey): void {
-  if (theme === 'midnight') return;
-  ctx.save(); ctx.fillStyle = colours.star; ctx.strokeStyle = colours.star;
-  if (theme === 'aquarium') {
-    for (let i = 0; i < 24; i += 1) { const x = ((i * 83 + 25) % width); const y = height - ((elapsed * 0.025 + i * 47) % height); ctx.globalAlpha = 0.26; ctx.beginPath(); ctx.arc(x, y, 2 + i % 3, 0, Math.PI * 2); ctx.stroke(); }
-  } else if (theme === 'snowglobe' || theme === 'kitchen') {
-    const count = theme === 'snowglobe' ? 60 : 34;
-    for (let i = 0; i < count; i += 1) { const x = (i * 97 + Math.sin(elapsed / 1300 + i) * 12) % width; const y = (i * 61 + elapsed * (theme === 'snowglobe' ? 0.018 : -0.006)) % height; ctx.globalAlpha = theme === 'snowglobe' ? 0.5 : 0.25; ctx.beginPath(); ctx.arc(x, y, theme === 'snowglobe' ? 1.5 + i % 2 : 2 + i % 3, 0, Math.PI * 2); ctx.fill(); }
-  } else if (theme === 'dawn') {
-    for (let i = 0; i < 3; i += 1) { const x = ((i * 0.36 + elapsed / 80000) % 1) * width; const y = height * (0.3 + i * 0.07); ctx.globalAlpha = 0.18; ctx.beginPath(); ctx.ellipse(x, y, width * 0.055, height * 0.014, 0, 0, Math.PI * 2); ctx.fill(); }
-  } else if (theme === 'observatory') {
-    const x = (elapsed / 9 % 1) * width; const y = height * (0.13 + (elapsed / 9000 % 1) * 0.2); ctx.globalAlpha = 0.75; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 32, y + 14); ctx.stroke();
-  } else {
-    for (let i = 0; i < 18; i += 1) { ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.arc(stars[i]!.x * width, stars[i]!.y * height, stars[i]!.radius, 0, Math.PI * 2); ctx.fill(); }
-  }
-  ctx.restore();
+function drawMoon(ctx: CanvasRenderingContext2D, frame: SceneFrame, elapsed: number, y: number, radius: number, c: ThemeColours, theme: ThemeKey, sprites: Map<string, HTMLCanvasElement>, haloScale: number): void {
+  const x = frame.lightX; const key = `moon:${radius}`; let sprite = sprites.get(key); if (!sprite) { sprite = makeMoonSprite(radius, c, theme); sprites.set(key, sprite); } let halo = sprites.get('halo'); if (!halo) { halo = makeHaloSprite(c.moon); sprites.set('halo', halo); }
+  const warm = theme === 'sunset' || theme === 'dawn' || theme === 'kitchen'; const pulse = 1 + 0.035 * Math.sin(elapsed / 6000 * Math.PI * 2);
+  if (theme === 'kitchen') { ctx.strokeStyle = c.frameDark; ctx.lineWidth = 2 * frame.u; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, y - radius * 0.7); ctx.stroke(); }
+  if (theme === 'dawn') { ctx.save(); ctx.translate(x, y); ctx.rotate(elapsed / 1000 * Math.PI / 90); for (let i = 0; i < 14; i += 1) { ctx.rotate(Math.PI / 7); const long = radius * (i % 2 ? 4.4 : 3.3); const ray = ctx.createLinearGradient(radius, 0, long, 0); ray.addColorStop(0, withAlpha(c.moon, 0.17)); ray.addColorStop(1, withAlpha(c.moon, 0)); ctx.fillStyle = ray; ctx.beginPath(); ctx.moveTo(radius, -radius * 0.1); ctx.lineTo(long, -radius * 0.42); ctx.lineTo(long, radius * 0.42); ctx.lineTo(radius, radius * 0.1); ctx.fill(); } ctx.restore(); }
+  const r = radius * (warm ? 4.6 : 3.8) * pulse * haloScale; ctx.save(); ctx.globalAlpha *= warm ? 0.6 : 0.4; ctx.drawImage(halo, x - r, y - r, r * 2, r * 2); ctx.restore(); ctx.drawImage(sprite, x - radius * 2, y - radius * 2, radius * 4, radius * 4);
 }
+function makeHaloSprite(colour: string): HTMLCanvasElement { const sprite = document.createElement('canvas'); sprite.width = 256; sprite.height = 256; const ctx = sprite.getContext('2d'); if (ctx) { const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128); for (const [at, alpha] of [[0, 0.9], [0.2, 0.62], [0.36, 0.3], [0.58, 0.11], [0.8, 0.03], [1, 0]] as const) g.addColorStop(at, withAlpha(colour, alpha)); ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256); } return sprite; }
+/** Out-of-focus light: an even disc with a slightly brighter edge, as a real lens draws it. */
+function makeBokehSprite(colour: string): HTMLCanvasElement { const sprite = document.createElement('canvas'); sprite.width = 160; sprite.height = 160; const ctx = sprite.getContext('2d'); if (ctx) { const g = ctx.createRadialGradient(80, 80, 0, 80, 80, 80); for (const [at, alpha] of [[0, 0.07], [0.55, 0.085], [0.74, 0.1], [0.86, 0.06], [1, 0]] as const) g.addColorStop(at, withAlpha(colour, alpha)); ctx.fillStyle = g; ctx.fillRect(0, 0, 160, 160); } return sprite; }
 
-function drawStatic(ctx: CanvasRenderingContext2D, width: number, height: number, board: Layout['board'], colours: ThemeColours, stage: number): void {
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, colours.skyTop);
-  sky.addColorStop(1, colours.skyBottom);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
-  const horizon = ctx.createRadialGradient(width / 2, height * 0.62, 0, width / 2, height * 0.62, width * 0.9);
-  horizon.addColorStop(0, withAlpha(colours.horizon, 0.18 + Math.max(0, stage - 1) * 0.03));
-  horizon.addColorStop(1, withAlpha(colours.horizon, 0));
-  ctx.fillStyle = horizon;
-  ctx.fillRect(0, 0, width, height);
-
-  const starCount = height / width >= 1.25 ? 60 : 110;
-  for (let i = 0; i < starCount; i += 1) {
-    const star = stars[i]!;
-    if (star.twinkle) continue;
-    ctx.globalAlpha = 0.8;
-    ctx.fillStyle = colours.star;
-    ctx.beginPath(); ctx.arc(star.x * width, star.y * height, star.radius, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  const counterY = board.y + board.height / 2;
-  const radius = Math.min(30, height * 0.04);
-  ctx.fillStyle = colours.counter;
-  ctx.beginPath();
-  ctx.moveTo(0, counterY + radius);
-  ctx.quadraticCurveTo(0, counterY, radius, counterY);
-  ctx.lineTo(width - radius, counterY);
-  ctx.quadraticCurveTo(width, counterY, width, counterY + radius);
-  ctx.lineTo(width, height); ctx.lineTo(0, height); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = withAlpha(colours.silhouetteRim, 0.5);
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(radius, counterY + 1); ctx.lineTo(width - radius, counterY + 1); ctx.stroke();
-  // The board reflection sits behind the future board and reads as a soft counter sheen.
-  ctx.save();
-  ctx.globalAlpha = 0.08;
-  ctx.translate(0, board.y * 2 + board.height + board.height * 0.3);
-  ctx.scale(1, -1);
-  const frame = ctx.createLinearGradient(0, board.y, 0, board.y + board.height);
-  frame.addColorStop(0, colours.frameLight); frame.addColorStop(0.25, colours.frame); frame.addColorStop(1, colours.frameDark);
-  ctx.fillStyle = frame;
-  ctx.fill(roundedRect(ctx, board.x, board.y, board.width, board.height, board.width * 0.06));
-  ctx.restore();
-}
-
-function drawShelves(ctx: CanvasRenderingContext2D, width: number, height: number, colours: ThemeColours): void {
-  const scale = Math.min(width, height);
-  const desktop = width >= 900 && height / width < 1.25;
-  // spec-note: Desktop shelves move below the HUD and stay out of its left column; portrait keeps the approved shelf composition.
-  const rows = desktop ? [height * 0.57, height * 0.72] : [height * 0.30, height * 0.48];
-  for (let i = 0; i < jars.length; i += 1) {
-    const jar = jars[i]!; const row = jar.row;
-    if (desktop && jar.x > 0.24 && jar.x < 0.76) continue;
-    const bottom = rows[row]!;
-    const jarHeight = Math.min(jar.height * scale, height * 0.11);
-    drawJar(ctx, jar.x * width, bottom, desktop ? jar.width * width * 0.72 : jar.width * width, jarHeight, Math.min(jar.lid * scale, jarHeight * 0.13), colours, desktop ? (row ? 0.38 : 0.32) : (row ? 0.85 : 1));
-  }
-  for (const y of rows) {
-    ctx.fillStyle = withAlpha(colours.silhouette, desktop ? 0.46 : 1); ctx.strokeStyle = withAlpha(colours.silhouetteRim, desktop ? 0.46 : 0.95); ctx.lineWidth = 1.5;
-    const segments: [number, number][] = desktop ? [[0, width * 0.24], [width * 0.76, width]] : [[0, width]];
-    for (const [start, end] of segments) { ctx.fill(roundedRect(ctx, start, y, end - start, Math.max(6, height * (desktop ? 0.009 : 0.018)), height * 0.009)); ctx.beginPath(); ctx.moveTo(start, y + 1); ctx.lineTo(end, y + 1); ctx.stroke(); }
-  }
-  if (desktop) {
-    // Soft foreground haze preserves a quiet reading area behind the left score panel.
-    const haze = ctx.createLinearGradient(0, height * 0.2, width * 0.39, height * 0.56);
-    haze.addColorStop(0, withAlpha(colours.skyTop, 0.38)); haze.addColorStop(1, withAlpha(colours.skyTop, 0));
-    ctx.fillStyle = haze; ctx.fillRect(0, height * 0.18, width * 0.43, height * 0.42);
-  }
-}
-
-function drawJar(ctx: CanvasRenderingContext2D, cx: number, bottom: number, width: number, height: number, lid: number, colours: ThemeColours, alpha: number): void {
-  const x = cx - width / 2;
-  const y = bottom - height;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = colours.silhouette;
-  ctx.fill(roundedRect(ctx, x, y + lid, width, height - lid, width * 0.18));
-  // Candy silhouettes and a paper label make these read as jars rather than dark blobs.
-  ctx.save(); ctx.beginPath(); ctx.roundRect(x + width * 0.08, y + lid + height * 0.28, width * 0.84, height * 0.56, width * 0.1); ctx.clip();
-  const sweets = [PALETTE.flavour.cherry.base, PALETTE.flavour.lemon.base, PALETTE.flavour.blueberry.base, PALETTE.flavour.apple.base, PALETTE.flavour.orange.base];
-  for (let i = 0; i < 7; i += 1) { ctx.globalAlpha = 0.34; ctx.fillStyle = sweets[i % sweets.length]!; ctx.beginPath(); ctx.ellipse(x + width * (0.18 + (i % 3) * 0.3), y + height * (0.4 + Math.floor(i / 3) * 0.16), width * 0.13, height * 0.09, (i % 2) * 0.4, 0, Math.PI * 2); ctx.fill(); }
-  ctx.restore(); ctx.globalAlpha = alpha;
-  ctx.fillStyle = withAlpha(colours.frameLight, 0.82); ctx.fill(roundedRect(ctx, x + width * 0.08, y + height * 0.48, width * 0.84, height * 0.2, width * 0.025));
-  ctx.fillStyle = withAlpha(colours.silhouetteRim, 0.55); ctx.fillRect(x + width * 0.28, y + height * 0.55, width * 0.44, Math.max(1, height * 0.025));
-  ctx.fill(roundedRect(ctx, cx - width * 0.32, y, width * 0.64, lid * 1.35, lid * 0.25));
-  ctx.fillRect(cx - width * 0.38, y + lid, width * 0.76, lid * 0.45);
-  ctx.fillStyle = withAlpha(PALETTE.light.specular, 0.16); ctx.fill(roundedRect(ctx, x + width * 0.12, y + lid + height * 0.08, width * 0.12, height * 0.26, width * 0.06));
-  ctx.strokeStyle = withAlpha(PALETTE.light.specular, 0.42); ctx.lineWidth = Math.max(1, width * 0.018); ctx.beginPath(); ctx.moveTo(x + width * 0.13, y + lid + height * 0.1); ctx.quadraticCurveTo(x + width * 0.2, y + lid + height * 0.04, x + width * 0.28, y + lid + height * 0.1); ctx.stroke();
-  ctx.strokeStyle = colours.silhouetteRim;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(x + width * 0.12, y + lid + 2); ctx.lineTo(x + width * 0.88, y + lid + 2); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x + width * 0.08, bottom - 2); ctx.quadraticCurveTo(cx, bottom + 2, x + width * 0.92, bottom - 2); ctx.stroke();
-  ctx.restore();
-}
-
-function drawStars(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, colours: ThemeColours, forceTwinkle = false): void {
-  const count = height / width >= 1.25 ? 60 : 110;
+function drawBokeh(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, sprites: Map<string, HTMLCanvasElement>, colours: ThemeColours, fade: number, boost: number, scale: number): void {
+  ctx.save(); const inks = [colours.bokehA, colours.bokehB, colours.bokehC]; const count = height / width >= 1.25 ? 12 : BOKEH_COUNT;
   for (let i = 0; i < count; i += 1) {
-    const star = stars[i]!;
-    if (!star.twinkle && !forceTwinkle) continue;
-    ctx.globalAlpha = forceTwinkle ? 0.25 * (0.5 + 0.5 * Math.sin(elapsed / star.period * Math.PI * 2 + star.phase)) : 0.5 + 0.5 * Math.sin(elapsed / star.period * Math.PI * 2 + star.phase);
-    ctx.fillStyle = colours.star;
-    ctx.beginPath(); ctx.arc(star.x * width, star.y * height, star.radius, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawMoon(ctx: CanvasRenderingContext2D, layout: Layout, elapsed: number, stage: number, yFraction: number, colours: ThemeColours, theme: ThemeKey, haloScale = 1): void {
-  const { width, height } = layout;
-  // spec-note: On portrait screens keep the moon in the far right sky lane and clamp its lower stages below the top-bar buttons.
-  const x = layout.portrait ? width * 0.86 : theme === 'sunset' ? width * 0.5 : theme === 'kitchen' ? width * 0.5 : theme === 'dawn' ? width * 0.76 : width * 0.78;
-  const radius = width < 600 ? width * 0.07 : 46;
-  const pulse = theme === 'midnight' && stage >= 6 ? 1 + 0.06 * Math.sin(elapsed / 6000 * Math.PI * 2) : 1;
-  const stagePosition = theme === 'sunset' ? height * 0.42 : theme === 'kitchen' ? height * 0.16 : theme === 'dawn' ? height * 0.3 : height * yFraction;
-  const y = layout.portrait ? Math.max(layout.topBar.y + layout.topBar.height + radius, stagePosition) : stagePosition;
-  if (theme === 'aquarium') {
-    const shaft = ctx.createLinearGradient(width * 0.48, 0, width * 0.58, height * 0.58); shaft.addColorStop(0, withAlpha(colours.moon, 0.18)); shaft.addColorStop(1, withAlpha(colours.moon, 0));
-    ctx.fillStyle = shaft; ctx.beginPath(); ctx.moveTo(width * 0.4, 0); ctx.lineTo(width * 0.58, 0); ctx.lineTo(width * 0.72, height * 0.58); ctx.lineTo(width * 0.28, height * 0.58); ctx.closePath(); ctx.fill();
-  }
-  if (theme === 'kitchen') { ctx.strokeStyle = withAlpha(colours.silhouetteRim, 0.72); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, y - radius); ctx.stroke(); }
-  if (theme === 'dawn') {
-    ctx.save(); ctx.translate(x, y); ctx.rotate(elapsed / 1000 * Math.PI / 90); ctx.strokeStyle = withAlpha(colours.moon, 0.48); ctx.lineWidth = 3;
-    for (let i = 0; i < 12; i += 1) { const a = i * Math.PI / 6; ctx.beginPath(); ctx.moveTo(Math.cos(a) * radius * 1.25, Math.sin(a) * radius * 1.25); ctx.lineTo(Math.cos(a) * radius * 1.65, Math.sin(a) * radius * 1.65); ctx.stroke(); } ctx.restore();
-  }
-  if (theme !== 'sunset') {
-  const halo = ctx.createRadialGradient(x, y, 0, x, y, radius * 3 * pulse * haloScale);
-  halo.addColorStop(0, withAlpha(colours.moon, theme === 'kitchen' ? 0.32 : 0.25)); halo.addColorStop(1, withAlpha(colours.moon, 0));
-  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, radius * 3 * pulse, 0, Math.PI * 2); ctx.fill();
-  }
-  const moon = ctx.createRadialGradient(x - radius * 0.32, y - radius * 0.36, radius * 0.04, x, y, radius * 1.08);
-  moon.addColorStop(0, PALETTE.light.specular); moon.addColorStop(0.42, colours.moon); moon.addColorStop(1, withAlpha(colours.moon, 0.64));
-  ctx.fillStyle = moon; ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.globalAlpha = 0.12; ctx.fillStyle = colours.skyBottom; ctx.beginPath(); ctx.arc(x + radius * 0.36, y + radius * 0.3, radius * 0.8, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-  if (theme === 'observatory') { ctx.save(); ctx.translate(x, y); ctx.rotate(-0.28); ctx.strokeStyle = withAlpha(colours.moon, 0.86); ctx.lineWidth = Math.max(2, radius * 0.07); ctx.beginPath(); ctx.ellipse(0, 0, radius * 1.7, radius * 0.48, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
-}
-
-function drawBokeh(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, sprites: Map<string, HTMLCanvasElement>, colours: ThemeColours, alphaBoost = 0, scale = 1, speed = 1): void {
-  // The clear boost sets globalAlpha per sprite; save/restore so it never leaks into the board, HUD and gloops drawn after the background.
-  ctx.save();
-  ctx.globalAlpha = 1;
-  const count = height / width >= 1.25 ? 12 : 18;
-  for (let i = 0; i < count; i += 1) {
-    const light = bokeh[i]!;
-    const y = ((light.y * height - elapsed / 1000 * light.speed * speed) % (height + light.radius * 2) + height + light.radius * 2) % (height + light.radius * 2) - light.radius;
-    const x = light.x * width + Math.sin(elapsed / 2400 + light.phase) * 12;
-    const sprite = sprites.get([colours.bokehA, colours.bokehB, colours.bokehC][light.colourIndex]!);
-    if (sprite) { const r = light.radius * scale; ctx.globalAlpha = 1; ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2); if (alphaBoost > 0) { ctx.globalAlpha = 0.1; ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2); } }
+    const light = bokeh[i]!; const span = height + light.radius * 2; const y = ((light.y * height - elapsed / 1000 * light.speed) % span + span) % span - light.radius; const x = light.x * width + Math.sin(elapsed / 2400 + light.phase) * 12; const sprite = sprites.get(inks[light.colourIndex]!); if (!sprite) continue;
+    const r = light.radius * scale; const breathe = 0.7 + 0.3 * Math.sin(elapsed / 3700 + light.phase * 3); ctx.globalAlpha = Math.min(1, fade * (breathe + boost * 0.6)); ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
   }
   ctx.restore();
 }
-
-function drawSprinkles(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, sprites: Map<string, HTMLCanvasElement>): void {
-  for (const sprinkle of sprinkles) {
-    const y = height * sprinkle.y + Math.sin(elapsed / 2800 + sprinkle.phase) * 5;
-    const x = sprinkle.x * width + Math.sin(elapsed / 3600 + sprinkle.phase) * 8;
-    const sprite = sprites.get(`sprinkle:${sprinkle.colour}`);
-    if (sprite) ctx.drawImage(sprite, x - 5, y - 5, 10, 20);
-  }
+function drawSprinkles(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, sprites: Map<string, HTMLCanvasElement>, fade: number): void {
+  for (const sprinkle of sprinkles) { const sprite = sprites.get(`sprinkle:${sprinkle.colour}`); if (!sprite) continue; ctx.save(); ctx.globalAlpha = 0.55 * fade; ctx.translate(sprinkle.x * width + Math.sin(elapsed / 3600 + sprinkle.phase) * 8, height * sprinkle.y + Math.sin(elapsed / 2800 + sprinkle.phase) * 6); ctx.rotate(sprinkle.turn + Math.sin(elapsed / 5200 + sprinkle.phase) * 0.35); const w = 26 * sprinkle.size; ctx.drawImage(sprite, -w / 2, -w / 2, w, w); ctx.restore(); }
 }
-
 function makeSprinkleSprite(colour: string): HTMLCanvasElement {
-  const sprite = document.createElement('canvas'); sprite.width = 20; sprite.height = 30;
-  const ctx = sprite.getContext('2d');
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(10, 15, 1, 10, 15, 14);
-    gradient.addColorStop(0, withAlpha(colour, 0.25)); gradient.addColorStop(1, withAlpha(colour, 0));
-    ctx.fillStyle = gradient; ctx.fillRect(0, 0, 20, 30);
-    ctx.fillStyle = withAlpha(colour, 0.25);
-    ctx.fill(roundedRect(ctx, 8.5, 10, 3, 10, 1.5));
-  }
+  const sprite = document.createElement('canvas'); sprite.width = 78; sprite.height = 78; const ctx = sprite.getContext('2d');
+  if (ctx) { ctx.save(); ctx.translate(-200, 0); ctx.shadowOffsetX = 200; ctx.shadowColor = colour; ctx.shadowBlur = 9; ctx.fillStyle = colour; ctx.beginPath(); ctx.roundRect(33, 20, 12, 38, 6); ctx.fill(); ctx.restore(); const lit = ctx.createLinearGradient(33, 0, 45, 0); lit.addColorStop(0, withAlpha(PALETTE.light.specular, 0)); lit.addColorStop(0.32, withAlpha(PALETTE.light.specular, 0.4)); lit.addColorStop(0.7, withAlpha(PALETTE.light.specular, 0)); ctx.fillStyle = lit; ctx.beginPath(); ctx.roundRect(34, 23, 10, 32, 5); ctx.fill(); }
   return sprite;
 }
-
-function stageY(stage: number): number { return [0.26, 0.21, 0.16, 0.12, 0.09, 0.07][stage - 1]!; }
-
-function moonPosition(elapsed: number, started: number, from: number, target: number): number {
-  const progress = Math.min(1, Math.max(0, (elapsed - started) / 2400));
-  return from + (target - from) * easeInOutSine(progress);
-}
-
-function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number): Path2D {
-  const path = new Path2D();
-  path.roundRect(x, y, width, height, radius);
-  return path;
-}
-
 function sameRect(a: Layout['board'] | undefined, b: Layout['board']): boolean { return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height; }

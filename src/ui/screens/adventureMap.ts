@@ -9,10 +9,24 @@ import { el } from '../dom';
 import { iconMarkup } from '../icons';
 
 const FLAVOURS = [1, 3, 4, 5, 6, 7] as const;
-export function createAdventureMap(save: SaveV2, actions: { back(): void; openLevel(level: number): void }): HTMLElement {
+interface MapActions { back(): void; openLevel(level: number): void }
+export function createAdventureMap(save: SaveV2, actions: MapActions): HTMLElement {
+  const root = document.createElement('main'); root.className = 'screen-wrap adventure-screen';
+  const { parts, scroll, geometry, target } = createMapParts(save, actions); root.append(...parts);
+  requestAnimationFrame(() => { scroll.scrollTop = geometry.scrollTopFor(target); });
+  // iPad rotation and split view change the geometry: rebuild the map in place and keep the same part of the path in view.
+  const relayout = (): void => {
+    if (!root.isConnected) { window.removeEventListener('resize', relayout); return; }
+    const current = root.querySelector<HTMLElement>('.adventure-scroll'); const centre = current ? (current.scrollTop + current.clientHeight / 2) / Math.max(1, current.scrollHeight) : 0;
+    const next = createMapParts(save, actions); root.replaceChildren(...next.parts);
+    next.scroll.scrollTop = centre * next.scroll.scrollHeight - next.scroll.clientHeight / 2;
+  };
+  window.addEventListener('resize', relayout);
+  return root;
+}
+function createMapParts(save: SaveV2, actions: MapActions): { parts: HTMLElement[]; scroll: HTMLElement; geometry: MapGeometry; target: number } {
   const { top: safeTop, bottom: safeBottom } = readSafeAreaInsets();
   const geometry = mapGeometry({ w: window.innerWidth, h: window.innerHeight, safeTop, safeBottom });
-  const root = document.createElement('main'); root.className = 'screen-wrap adventure-screen';
   const header = document.createElement('header'); header.className = 'adventure-header';
   const back = button('‹', 'adventure-back', () => actions.back()); back.setAttribute('aria-label', S.back);
   const title = document.createElement('h1'); title.textContent = S.adventure;
@@ -50,9 +64,7 @@ export function createAdventureMap(save: SaveV2, actions: { back(): void; openLe
   footerBar.style.width = `${geometry.colW}px`; footerBar.style.height = `calc(${geometry.barHeight}px + var(--safe-area-bottom))`;
   if (save.adventure.frontier > 120) { const done = document.createElement('p'); done.className = 'adventure-all-won'; done.textContent = S.allLevelsWon; footerBar.append(done); }
   else { const play = button(pausedLevel === target ? S.continueLevel(target) : S.playLevel(target), 'button button--primary adventure-footer', () => actions.openLevel(target)); footerBar.append(play); }
-  root.append(header, scroll, footerBar);
-  requestAnimationFrame(() => { scroll.scrollTop = geometry.scrollTopFor(target); });
-  return root;
+  return { parts: [header, scroll, footerBar], scroll, geometry, target };
 }
 function chapterCard(save: SaveV2, chapter: number, pos: MapGeometry['cards'][number]): HTMLElement {
   const card = document.createElement('section'); card.className = 'adventure-chapter-card';
@@ -71,8 +83,9 @@ function button(text: string, cls: string, action: () => void): HTMLButtonElemen
 function mapPath(frontier: number, geometry: MapGeometry): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.classList.add('adventure-map-path'); svg.setAttribute('viewBox', `0 0 ${geometry.colW} ${geometry.contentHeight}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
   const points = geometry.nodes.map(({ cx, cy }) => ({ x: cx, y: cy }));
-  const pathFor = (items: typeof points): string => { if (!items.length) return ''; let path = `M ${items[0]!.x} ${items[0]!.y}`; for (let index = 0; index < items.length - 1; index += 1) { const p0 = items[Math.max(0, index - 1)]!; const p1 = items[index]!; const p2 = items[index + 1]!; const p3 = items[Math.min(items.length - 1, index + 2)]!; path += ` C ${p1.x + (p2.x - p0.x) / 6} ${p1.y + (p2.y - p0.y) / 6}, ${p2.x - (p3.x - p1.x) / 6} ${p2.y - (p3.y - p1.y) / 6}, ${p2.x} ${p2.y}`; } return path; };
+  // Both paths bend the same way at every node, so the gold dots sit exactly on the base dots.
+  const pathFor = (items: typeof points, last = items.length - 1): string => { if (!items.length) return ''; let path = `M ${items[0]!.x} ${items[0]!.y}`; for (let index = 0; index < last; index += 1) { const p0 = items[Math.max(0, index - 1)]!; const p1 = items[index]!; const p2 = items[index + 1]!; const p3 = items[Math.min(items.length - 1, index + 2)]!; path += ` C ${p1.x + (p2.x - p0.x) / 6} ${p1.y + (p2.y - p0.y) / 6}, ${p2.x - (p3.x - p1.x) / 6} ${p2.y - (p3.y - p1.y) / 6}, ${p2.x} ${p2.y}`; } return path; };
   const base = document.createElementNS(svg.namespaceURI, 'path'); base.setAttribute('d', pathFor(points)); base.classList.add('adventure-path-base'); svg.append(base);
-  const doneThrough = Math.max(1, Math.min(120, frontier)); if (doneThrough > 1) { const progress = document.createElementNS(svg.namespaceURI, 'path'); progress.setAttribute('d', pathFor(points.slice(0, doneThrough))); progress.classList.add('adventure-path-progress'); svg.append(progress); }
+  const doneThrough = Math.max(1, Math.min(120, frontier)); if (doneThrough > 1) { const progress = document.createElementNS(svg.namespaceURI, 'path'); progress.setAttribute('d', pathFor(points, doneThrough - 1)); progress.classList.add('adventure-path-progress'); svg.append(progress); }
   return svg;
 }

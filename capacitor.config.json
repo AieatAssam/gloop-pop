@@ -1,5 +1,10 @@
 {
   "appId": "net.aieat.gloop_pop",
   "appName": "Gloop Pop",
-  "webDir": "dist"
+  "webDir": "dist",
+  "ios": {
+    "backgroundColor": "#1B1036",
+    "contentInset": "never",
+    "scrollEnabled": false
+  }
 }

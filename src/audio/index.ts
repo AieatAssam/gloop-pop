@@ -103,11 +103,13 @@ export function onImpact(plan: MovePlan): void {
     if (plan.tier >= 1) sfx.comboHarmony({ combo: plan.combo, lineIndex: lastLine, delayMs: lastLine * 45, mega });
     if (plan.tier >= 2) sfx.sparkle({ combo: plan.combo, lineIndex: lastLine, delayMs: lastLine * 45 + 30, mega });
   }
+  if (plan.crackedCubes > 0) sfx.cubeCrack();
   if (plan.stageUp) sfx.stageUp();
   if (plan.rescueReady) sfx.rescueReady();
   if (plan.stinger === 'newBest') playStinger('newBest', plan.combo);
 }
 export function onBurst(plan: MovePlan, order: number, gloopTier: string, isLastOfGloop: boolean): void {
+  if (gloopTier === 'cube') { sfx.cubePop(); return; }
   if (order % 2 === 0 && order / 2 < 14) sfx.gloopPop({ index: order, base: plan.largestPop >= 24 ? -4 : plan.largestPop >= 15 ? -2 : plan.largestPop >= 8 ? 0 : 2, gainDb: plan.largestPop >= 24 ? MEGA_MIX_DB.popCell : -12 });
   if (isLastOfGloop && gloopTier === 'big') sfx.bigPop({ combo: plan.combo });
 }

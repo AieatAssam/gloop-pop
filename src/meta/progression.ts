@@ -2,9 +2,15 @@ import type { ModeId } from '../core/types';
 import type { SaveV2 } from './saveSchema';
 import type { RunSummary } from './runSummary';
 
+const XP_PER_STAR = 2500;
 export interface RewardResult { save: SaveV2; xp: number; coins: number; levels: number[]; unlocked: string[] }
 export function xpToNext(level: number): number { return level >= 50 ? 0 : 60 + 40 * (level - 1); }
 export function totalXpForLevel(level: number): number { let total = 0; for (let current = 1; current < Math.min(50, level); current += 1) total += xpToNext(current); return total; }
+/** The XP bar: towards the next level, or towards the next Star after Level 50 (§14.1). */
+export function xpBar(profile: SaveV2['profile']): { progress: number; progressMax: number; currentLevel: number; stars: number } {
+  const past = Math.max(0, profile.xp - totalXpForLevel(profile.level)); const top = profile.level >= 50;
+  return { progress: top ? past % XP_PER_STAR : past, progressMax: top ? XP_PER_STAR : xpToNext(profile.level), currentLevel: profile.level, stars: profile.stars };
+}
 export function rewardsForRun(save: SaveV2, run: RunSummary, countedDaily = false): RewardResult {
   const mult = run.mode === 'expert' ? 1.5 : run.mode === 'zen' ? 0.5 : 1;
   const xp = Math.floor((20 + Math.floor(run.score / 100)) * mult) + (countedDaily ? 100 : 0);
@@ -18,7 +24,7 @@ export function grantXp(save: SaveV2, xp: number): RewardResult {
   const levels: number[] = [];
   while (next.profile.level < 50 && next.profile.xp >= totalXpForLevel(next.profile.level + 1)) { next.profile.level += 1; levels.push(next.profile.level); next.profile.coins += 50; next.profile.coinsEarned += 50; }
   if (next.profile.level === 50) {
-    const stars = Math.floor((next.profile.xp - totalXpForLevel(50)) / 2500);
+    const stars = Math.floor((next.profile.xp - totalXpForLevel(50)) / XP_PER_STAR);
     if (stars > next.profile.stars) { const extra = stars - next.profile.stars; next.profile.stars = stars; next.profile.coins += extra * 100; next.profile.coinsEarned += extra * 100; }
   }
   const unlocked: string[] = [];

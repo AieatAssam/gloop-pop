@@ -17,4 +17,9 @@ describe('run statistics', () => {
     expect(next.stats).toMatchObject({ linesCleared: 4, extraCellsPopped: 7, biggestPop: 12, bestCombo: 3, allClears: 2, piecesPlaced: 5, boostersUsed: 2 });
   });
   it('keeps only the latest 20 Classic scores', () => { const save = defaultSave(); save.recentClassic = Array.from({ length: 20 }, (_, index) => index); const next = recordRun(save, newGame('classic', 'stats-limit').state); expect(next.recentClassic).toHaveLength(20); expect(next.recentClassic[0]).toBe(1); });
+  it('keeps an uncounted Daily (practice or never started) out of the Daily records', () => {
+    const state = { ...newGame('daily', '2026-10-25').state, score: 5000 }; const next = recordRun(defaultSave(), state, false);
+    expect(next.stats).toMatchObject({ dailiesFinished: 0, bestDaily: 0, runs: { daily: 1 } }); expect(next.daily.best).toBe(0);
+    expect(recordRun(defaultSave(), state).stats).toMatchObject({ dailiesFinished: 1, bestDaily: 5000 });
+  });
 });

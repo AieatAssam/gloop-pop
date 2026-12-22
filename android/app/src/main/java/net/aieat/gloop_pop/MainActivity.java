@@ -3,6 +3,7 @@ package net.aieat.gloop_pop;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
+import androidx.activity.EdgeToEdge;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -15,6 +16,8 @@ public class MainActivity extends BridgeActivity {
         SplashScreen.installSplashScreen(this);
         registerPlugin(GloopSharePlugin.class);
         super.onCreate(savedInstanceState);
+        // Required by the Capacitor 9 SystemBars plugin; keep before the immersive settings below.
+        EdgeToEdge.enable(this);
         configureImmersiveWindow();
     }
 

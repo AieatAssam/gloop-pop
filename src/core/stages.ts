@@ -24,6 +24,8 @@ export function flavoursForStage(stage: number): Flavour[] {
   return Array.from({ length: count }, (_, index) => (index + 1) as Flavour);
 }
 export function f2Probability(stage: number): number {
-  return [1, 1, 0.5, 0, 0, 0][Math.max(0, Math.min(5, stage - 1))] ?? 0.5;
+  // spec-note: S4–S6 were 0 (design §7.4). That dealt impossible trays in 4–7% of late deals, and most simulated Classic runs ended on one.
+  // 0.35 is the highest value that keeps the bot's median score inside the §8 range; numbers in docs/balance-log.md.
+  return [1, 1, 0.5, 0.35, 0.35, 0.35][Math.max(0, Math.min(5, stage - 1))] ?? 0.5;
 }
 export function familyDefs(family: FamilyId) { return PIECES.filter((piece) => piece.family === family); }

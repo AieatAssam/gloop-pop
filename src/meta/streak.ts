@@ -2,23 +2,36 @@ import { dayNumber } from '../core/daily';
 import type { SaveV2 } from './saveSchema';
 
 export interface StreakUpdate { save: SaveV2; freezeUsed: number; endedAt: number }
+type Streak = SaveV2['streak'];
 export function streakMilestone(days: number): boolean { return days >= 3 && ([3, 7, 14, 30, 50].includes(days) || days % 100 === 0); }
 
-export function updateStreak(save: SaveV2, dayKey: string): StreakUpdate {
-  const next = structuredClone(save); const streak = next.streak; const today = dayNumber(dayKey); let freezeUsed = 0; let endedAt = 0;
-  if (streak.lastDay) {
-    const last = dayNumber(streak.lastDay); const gap = today - last;
-    if (gap >= 2) {
-      const missed = gap - 1;
-      if (streak.freezes >= missed) { streak.freezes -= missed; freezeUsed = missed; for (let offset = 1; offset < gap; offset += 1) streak.frozenDays.push(dayKeyFromNumber(last + offset)); streak.frozenDays = streak.frozenDays.slice(-60); streak.lastDay = dayKeyFromNumber(today - 1); }
-      else { endedAt = streak.current; streak.current = 0; }
-    }
-  }
+/** Design §11 "Applying freezes": covers missed days or ends the streak. Mutates the given copy. */
+function applyGap(streak: Streak, today: number): { freezeUsed: number; endedAt: number } {
+  if (!streak.lastDay || streak.current === 0) return { freezeUsed: 0, endedAt: 0 };
+  const last = dayNumber(streak.lastDay); const missed = today - last - 1;
+  if (missed < 1) return { freezeUsed: 0, endedAt: 0 };
+  if (streak.freezes < missed) { const endedAt = streak.current; streak.current = 0; return { freezeUsed: 0, endedAt }; }
+  streak.freezes -= missed; for (let offset = 1; offset <= missed; offset += 1) streak.frozenDays.push(dayKeyFromNumber(last + offset));
+  streak.frozenDays = streak.frozenDays.slice(-60); streak.lastDay = dayKeyFromNumber(today - 1);
+  return { freezeUsed: missed, endedAt: 0 };
+}
+
+/** The app-load check. */
+export function settleStreak(save: SaveV2, dayKey: string): StreakUpdate {
+  // spec-note: A started Daily from an earlier day still counts for that day (§10.1), so the check waits until it is finished.
+  const pending = save.dailyInProgress; const pendingDay = pending?.daily?.dayKey;
+  if (pending && pendingDay && pending.moves > 0 && pendingDay !== dayKey && !save.daily.records[pendingDay]) return { save, freezeUsed: 0, endedAt: 0 };
+  const next = structuredClone(save); const result = applyGap(next.streak, dayNumber(dayKey));
+  return result.freezeUsed || result.endedAt ? { save: next, ...result } : { save, ...result };
+}
+
+export function updateStreak(save: SaveV2, dayKey: string): StreakUpdate & { freezeEarned: boolean } {
+  const next = structuredClone(save); const streak = next.streak; const today = dayNumber(dayKey); const { freezeUsed, endedAt } = applyGap(streak, today);
   if (streak.lastDay && today - dayNumber(streak.lastDay) === 1) streak.current += 1;
   else if (streak.lastDay !== dayKey) streak.current = 1;
   streak.lastDay = dayKey; streak.best = Math.max(streak.best, streak.current);
-  if (streak.current % 7 === 0) streak.freezes = Math.min(2, streak.freezes + 1);
-  return { save: next, freezeUsed, endedAt };
+  const freezeEarned = streak.current % 7 === 0 && streak.freezes < 2; if (freezeEarned) streak.freezes += 1;
+  return { save: next, freezeUsed, endedAt, freezeEarned };
 }
 
 function dayKeyFromNumber(day: number): string {

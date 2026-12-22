@@ -15,3 +15,16 @@ describe('findSpriteOffset', () => {
     expect(findSpriteOffset(new Float32Array(100), 48_000)).toBe(0);
   });
 });
+
+describe('findSpriteOffset with real decoder output', () => {
+  // Levels measured from the shipped sprite (CoreAudio MP3): the codec shrinks the click below the first pop.
+  it('ignores a first segment louder than the codec-smeared click', () => {
+    const rate = 48_000;
+    const data = new Float32Array(rate);
+    const click = Math.round(0.113 * rate);
+    data[click] = 0.37;
+    data[click + 1] = -0.3;
+    data[Math.round(0.225 * rate)] = 0.83;
+    expect(findSpriteOffset(data, rate)).toBeCloseTo(0.013, 3);
+  });
+});

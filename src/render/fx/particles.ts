@@ -19,11 +19,12 @@ export function createParticles(seed = 0x504f5058) {
   const pool = createParticlePool(); const random = createCosmeticRng(seed);
   return {
     emit(x: number, y: number, cell: number, flavour: number, count: number, effect: PopEffectId, inheritedDirection?: readonly [number, number], inheritedCount = 3): void {
-      const flavourColours = PALETTE.flavour[FLAVOUR_KEYS[flavour - 1]!];
+      // SG §20.1: a sugar cube (8 or 9) always bursts into sugar sparkles, whatever pop effect is equipped.
+      const key = FLAVOUR_KEYS[flavour - 1]; const glow = key ? PALETTE.flavour[key].glow : PALETTE.fx.sugar; if (!key) effect = 'sparkles';
       const budgetScale = pool.items.length > 300 ? Math.max(0, (420 - pool.items.length) / 120) : 1;
       const scaledCount = Math.floor(count * budgetScale);
       for (let i = 0; i < scaledCount; i += 1) {
-        const angle = inheritedDirection && i < inheritedCount ? Math.atan2(inheritedDirection[1], inheritedDirection[0]) + (random() - 0.5) * Math.PI * 0.7 : random() * Math.PI * 2; const baseKind = baseEffect(effect); const speed = (120 + random() * 200) * (baseKind === 'fireworks' ? 1.5 : 1) * (inheritedDirection && i < inheritedCount ? 1.15 : 1); const style = popParticleStyle(effect, random, flavourColours.glow);
+        const angle = inheritedDirection && i < inheritedCount ? Math.atan2(inheritedDirection[1], inheritedDirection[0]) + (random() - 0.5) * Math.PI * 0.7 : random() * Math.PI * 2; const baseKind = baseEffect(effect); const speed = (120 + random() * 200) * (baseKind === 'fireworks' ? 1.5 : 1) * (inheritedDirection && i < inheritedCount ? 1.15 : 1); const style = popParticleStyle(effect, random, glow);
         const colour = style.colour;
         pool.spawn(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed - (random() < 0.3 ? speed * 0.3 : 0), 0, baseKind === 'hearts' ? -120 : baseKind === 'stars' ? 600 : baseKind === 'bubbles' ? -200 : baseKind === 'confetti' ? 500 : 900, random() * Math.PI * 2, (random() - 0.5) * 8, cell * (baseKind === 'confetti' ? 0.08 : 0.08 + random() * 0.06), 0, 0.45 + random() * 0.25, colour, baseKind, 0, false);
       }
@@ -31,8 +32,18 @@ export function createParticles(seed = 0x504f5058) {
     jellyDrop(x: number, y: number, cell: number, flavour: number): void {
       if (pool.items.length >= 420 || pool.items.length > 300 && (420 - pool.items.length) / 120 < 1) return;
       const colour = PALETTE.flavour[FLAVOUR_KEYS[flavour - 1]!].base;
-      pool.spawn(x, y, (random() - 0.5) * 80, -80 - random() * 80, 0, 1400, 0, (random() - 0.5) * 3, cell * 0.12, 0, 0.8, colour, 'jelly', 0, false);
+      pool.spawn(x + (random() - 0.5) * cell * 0.5, y + (random() - 0.5) * cell * 0.4, (random() - 0.5) * 420, -120 - random() * 260, 0, 1500, 0, 0, cell * (0.03 + random() ** 2.5 * 0.1), 0, 0.4 + random() * 0.25, colour, 'jelly', 0, false);
     },
+    /** SG §20.1 crack: the frost cap of a cube centred on x, y breaks into 8 triangles. */
+    shards(x: number, y: number, cell: number): void {
+      const count = Math.floor(8 * (pool.items.length > 300 ? Math.max(0, (420 - pool.items.length) / 120) : 1));
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i + random() * 0.8) / 8 * Math.PI * 2; const speed = cell * (0.6 + random() * 0.6) / 0.38;
+        pool.spawn(x + Math.cos(angle) * cell * 0.2, y - cell * 0.26 + Math.sin(angle) * cell * 0.08, Math.cos(angle) * speed, Math.sin(angle) * speed, 0, cell * 2, random() * Math.PI * 2, (random() - 0.5) * 10, cell * (0.1 + random() * 0.06), 0, 0.38, PALETTE.ui.freeze, 'shard', 0, true);
+      }
+    },
+    /** SG §20.1 removal: one soft ring, radius 0.3c to 0.7c over 220 ms. */
+    puff(x: number, y: number, cell: number): void { pool.spawn(x, y, 0, 0, 0, 0, 0, 0, cell * 0.3, cell * 0.7, 0.22, PALETTE.fx.sugar, 'ring', 0, true); },
     dust(x: number, y: number, count: number): void { const budgetScale = pool.items.length > 300 ? Math.max(0, (420 - pool.items.length) / 120) : 1; const scaledCount = Math.floor(count * budgetScale); for (let i = 0; i < scaledCount; i += 1) { const angle = random() < 0.5 ? Math.PI + (random() - 0.5) * Math.PI / 3 : (random() - 0.5) * Math.PI / 3; const speed = 40 + random() * 50; pool.spawn(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, 0, 0, random() * Math.PI * 2, (random() - 0.5) * 8, 1.5 + random() * 1.5, 0, 0.28, PALETTE.fx.sugar, 'sparkles', 0, false); } },
     update(dt: number): void {
       for (let index = 0; index < pool.items.length; index += 1) { const p = pool.items[index]!;
@@ -58,7 +69,9 @@ function baseEffect(effect: PopEffectId): PopParticleStyle['kind'] {
 function drawParticle(ctx: CanvasRenderingContext2D, p: Particle): void {
   const t = p.age / p.life; ctx.save(); ctx.globalAlpha = 1 - t; ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.colour; ctx.strokeStyle = p.colour;
   if (p.kind === 'hearts') { ctx.translate(Math.sin(p.age * 8) * p.size * 0.4, 0); ctx.scale(p.size, p.size); ctx.beginPath(); ctx.moveTo(0, 0.36); ctx.bezierCurveTo(-0.7, -0.1, -0.35, -0.65, 0, -0.3); ctx.bezierCurveTo(0.35, -0.65, 0.7, -0.1, 0, 0.36); ctx.fill(); }
-  else if (p.kind === 'jelly') { ctx.beginPath(); ctx.ellipse(0, 0, p.size, p.size * 0.72, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = PALETTE.light.specularSoft; ctx.beginPath(); ctx.ellipse(-p.size * 0.25, -p.size * 0.24, p.size * 0.28, p.size * 0.12, -0.4, 0, Math.PI * 2); ctx.fill(); }
+  else if (p.kind === 'jelly') { const speed = Math.hypot(p.vx, p.vy); const pull = Math.min(0.55, speed / 900); const shrink = Math.min(1, (1 - t) * 3); ctx.globalAlpha = 1; ctx.scale(shrink, shrink); ctx.rotate(Math.atan2(p.vy, p.vx)); ctx.beginPath(); ctx.ellipse(0, 0, p.size * (1 + pull), p.size * (1 - pull * 0.5), 0, 0, Math.PI * 2); ctx.fill(); ctx.rotate(-Math.atan2(p.vy, p.vx)); ctx.fillStyle = PALETTE.light.specularSoft; ctx.beginPath(); ctx.ellipse(-p.size * 0.25, -p.size * 0.24, p.size * 0.3, p.size * 0.17, -0.4, 0, Math.PI * 2); ctx.fill(); }
+  else if (p.kind === 'shard') { ctx.scale(p.size, p.size); ctx.beginPath(); ctx.moveTo(0, -0.58); ctx.lineTo(0.5, 0.29); ctx.lineTo(-0.5, 0.29); ctx.closePath(); ctx.fill(); }
+  else if (p.kind === 'ring') { const radius = p.size + (p.size1 - p.size) * (1 - (1 - t) ** 2); ctx.lineWidth = p.size * 0.6 * (1 - t * 0.5); ctx.globalAlpha = 0.225 * (1 - t); ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth *= 0.5; ctx.stroke(); }
   else if (p.kind === 'stars') { ctx.scale(p.size, p.size); ctx.beginPath(); for (let i = 0; i < 10; i += 1) { const a = -Math.PI / 2 + i * Math.PI / 5; const r = i % 2 ? 0.42 : 1; if (!i) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); }
   else if (p.kind === 'bubbles') { ctx.lineWidth = Math.max(1, p.size * 0.15); ctx.beginPath(); ctx.arc(0, 0, p.size * (1 - t * 0.3), 0, Math.PI * 2); ctx.stroke(); }
   else if (p.kind === 'confetti') { ctx.scale(Math.cos(p.age * 14), 1); ctx.fillRect(-p.size * 0.5, -p.size, p.size, p.size * 2); }

@@ -13,3 +13,13 @@ export function readSafeAreaInsets(): { top: number; bottom: number } {
   probe.remove();
   return result;
 }
+
+/** iOS can set the insets after the first layout without a window resize, so a hidden probe sized by them reports changes. */
+export function watchSafeAreaInsets(onChange: () => void): void {
+  if (typeof ResizeObserver === 'undefined') return;
+  const probe = document.createElement('div');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;width:calc(1px + env(safe-area-inset-top, 0px));height:calc(1px + env(safe-area-inset-bottom, 0px))';
+  document.body.append(probe);
+  new ResizeObserver(onChange).observe(probe);
+}

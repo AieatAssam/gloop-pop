@@ -5,18 +5,28 @@ import { newGame } from './game';
 import { newAdventureGame } from './adventure';
 import { LEVELS } from './levelTable';
 
+/** No room for a 2-bar: the top row is one cell from full, and the rest is a checkerboard. */
+const tightBoard = (): number[] => Array.from({ length: 64 }, (_, index) => index < 7 || (index > 7 && (Math.floor(index / 8) + index) % 2 === 0) ? 2 : 0);
+
 describe('near miss facts', () => {
   it('finds one-cell-short pieces and lines from a real board', () => {
-    const state = newGame('classic', 'near-miss').state; state.board = [...makeBoard()];
-    state.tray = [{ defId: 1, flavour: 1 }, null, null]; for (let col = 0; col < 7; col += 1) state.board[col] = 2;
+    const state = newGame('classic', 'near-miss').state; state.board = tightBoard(); state.tray = [{ defId: 1, flavour: 1 }, null, null];
     const facts = nearMissFacts(state);
     expect(facts.pieceOneCellShort).toMatchObject({ slot: 0, shape: 'bar2' });
     expect(facts.lineOneFromFull).toEqual({ kind: 'row', index: 0 });
   });
   it('selects up to two messages in design priority order', () => {
-    const state = newGame('classic', 'near-miss-order').state; state.board = [...makeBoard()];
-    state.tray = [{ defId: 1, flavour: 1 }, null, null]; state.score = 120; for (let col = 0; col < 7; col += 1) state.board[col] = 2;
+    const state = newGame('classic', 'near-miss-order').state; state.board = tightBoard(); state.tray = [{ defId: 1, flavour: 1 }, null, null]; state.score = 120;
     expect(nearMissMessages(state, 100, 0, 2).map((item) => item.kind)).toEqual(['newBest', 'piece']);
+  });
+  it('never says a piece was one cell short when it still fits somewhere', () => {
+    const state = newGame('zen', 'near-miss-fits').state; state.board = [...makeBoard()]; state.board[0] = 1; state.tray = [{ defId: 1, flavour: 1 }, null, null];
+    expect(nearMissFacts(state).pieceOneCellShort).toBeNull();
+  });
+  it('does not say "0 points short" when the run ties the best score', () => {
+    const state = newGame('classic', 'near-miss-tie').state; state.board = [...makeBoard()]; state.tray = [null, null, null]; state.score = 500;
+    expect(nearMissMessages(state, 500, 0, 3).map((item) => item.kind)).toEqual(['fallback']);
+    expect(nearMissMessages(state, 501, 0, 3)[0]).toMatchObject({ kind: 'bestShort', amount: 1 });
   });
   it('reports the next target within the ten percent window after best and before board facts', () => {
     const state = newGame('classic', 'target-near', { goals: true }).state; state.score = 900; state.board = [...makeBoard()]; state.tray = [null, null, null];

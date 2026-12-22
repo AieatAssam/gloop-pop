@@ -11,6 +11,9 @@ describe('generated app icons', () => {
       expect(png.readUInt8(24)).toBe(8);
       expect(png.readUInt8(25)).toBe(6);
     }
+    const iosIcon = await readFile(new URL('../ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png', import.meta.url));
+    expect(iosIcon.readUInt32BE(16)).toBe(1024);
+    expect(iosIcon.readUInt8(25)).toBe(2);
     const manifest = JSON.parse(await readFile(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));
     expect(manifest.icons).toHaveLength(3);
     expect(manifest.icons[2].purpose).toBe('maskable');

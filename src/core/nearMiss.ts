@@ -1,5 +1,6 @@
 import { cellIndex } from './board';
 import { PIECES } from './pieces';
+import { fitsAnywhere } from './game';
 import { nextTarget } from './goals';
 import type { GameState } from './types';
 
@@ -19,7 +20,7 @@ export function nearMissFacts(state: GameState): NearMissFacts {
   let pieceOneCellShort: NearMissFacts['pieceOneCellShort'] = null;
   for (let slot = 0; slot < state.tray.length && pieceOneCellShort === null; slot += 1) {
     const piece = state.tray[slot]; if (!piece) continue;
-    const def = PIECES[piece.defId]; if (!def) continue;
+    const def = PIECES[piece.defId]; if (!def || fitsAnywhere(state.board, piece.defId)) continue; // §24.15: only a piece that really has no room is one cell short.
     for (let row = 0; row <= 8 - def.h && pieceOneCellShort === null; row += 1) for (let col = 0; col <= 8 - def.w; col += 1) {
       let overlaps = 0;
       for (const [dr, dc] of def.cells) if ((state.board[cellIndex(row + dr, col + dc)] ?? 0) !== 0) overlaps += 1;
@@ -50,7 +51,7 @@ export function nearMissMessages(state: GameState, oldBest: number, fallbackBigg
   }
   const facts = nearMissFacts(state); const result: NearMissMessage[] = [];
   if (oldBest > 0 && state.score > oldBest) result.push({ kind: 'newBest', amount: state.score - oldBest });
-  else if (oldBest > 0 && oldBest - state.score <= oldBest * 0.15) result.push({ kind: 'bestShort', amount: oldBest - state.score });
+  else if (oldBest > state.score && oldBest - state.score <= oldBest * 0.15) result.push({ kind: 'bestShort', amount: oldBest - state.score });
   if (result.length < 2 && state.goals && (state.mode === 'classic' || state.mode === 'expert')) {
     const target = nextTarget(state.score, state.goals.floor, state.goals.best); const remaining = target - state.score;
     if (remaining > 0 && remaining <= target * 0.1) result.push({ kind: 'targetShort', amount: remaining, target });

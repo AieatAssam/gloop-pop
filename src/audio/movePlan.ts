@@ -5,6 +5,7 @@ export interface PlannedPop { readonly size: number; readonly cells: readonly nu
 export interface MovePlan {
   readonly placeCells: number;
   readonly lines: number;
+  readonly crackedCubes: number;
   readonly combo: number;
   readonly tier: number;
   readonly pops: readonly PlannedPop[];
@@ -23,6 +24,7 @@ export function planMove(events: readonly GameEvent[], ctx: MovePlanContext = {}
   const placed = events.find((event) => event.type === 'placed');
   const cleared = events.find((event) => event.type === 'cleared');
   const popped = events.find((event) => event.type === 'popped');
+  const cubes = events.find((event) => event.type === 'cubes');
   const scored = events.find((event) => event.type === 'scored');
   const comboUp = events.find((event) => event.type === 'comboUp');
   const lines = cleared?.type === 'cleared' ? cleared.rows.length + cleared.cols.length : 0;
@@ -40,6 +42,7 @@ export function planMove(events: readonly GameEvent[], ctx: MovePlanContext = {}
   return {
     placeCells: placed?.type === 'placed' ? placed.cells.length : 0,
     lines,
+    crackedCubes: cubes?.type === 'cubes' ? cubes.cracked.length : 0,
     combo: scored?.type === 'scored' ? scored.combo : comboUp?.type === 'comboUp' ? comboUp.combo : ctx.combo ?? 1,
     tier: comboUp?.type === 'comboUp' ? comboUp.tier : ctx.tier ?? 0,
     pops, popOrder, largestPop,

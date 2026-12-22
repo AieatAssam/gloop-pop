@@ -62,6 +62,13 @@ export const sfx = {
     if (playSegment('goo', { at, group: 'pop', priority: 'pop', gain: 10 ** ((params.gainDb ?? -12) / 20), rate: params.rate ?? 1, rateVariation: 0.03 })) return;
     fallbackSfx.gloopPop({ at, gainDb: params.gainDb });
   },
+  /** A finger squeezing a gloop: a quiet, low goo sound that is deeper for big gloops, and a shorter one when it lets go. */
+  squish(params: { cells?: number; release?: boolean } = {}): void {
+    const now = getAudioGraph()?.context.currentTime; if (now !== undefined && !voiceDue(placeLimiter, now)) return;
+    const rate = (params.release ? 1.7 : 1.25) * 2 ** (-0.5 * Math.min(12, (params.cells ?? 1) - 1) / 12); const gain = 10 ** ((params.release ? -22 : -17) / 20);
+    if (playSegment('goo', { group: 'place', priority: 'place', gain, rate, rateVariation: 0.08 })) return;
+    tone({ frequency: params.release ? 210 : 260, endFrequency: params.release ? 320 : 130, duration: 0.09, peak: gain, at: scheduleAt(), priority: 'place' });
+  },
   gloopPop(params: { index?: number; base?: number; at?: number; gainDb?: number } = {}): void {
     const index = params.index ?? 0; const base = params.base ?? 0;
     const rate = 2 ** ((base + Math.min(0.5 * index, 10)) / 12);
@@ -71,6 +78,13 @@ export const sfx = {
     if (playSegment('pop1', { at, group: 'pop', variants: 6, priority: 'pop', gain: 10 ** ((params.gainDb ?? -12) / 20), rate, rateVariation: 0.03, gainDbVariation: 1.5 })) return;
     fallbackSfx.gloopPop({ index, base, at, gainDb: params.gainDb });
   },
+  // spec-note: the crack lands on the same frame as the placement thud, so it skips the place limiter and the one-voice 'place' priority, which would cut the thud.
+  cubeCrack(): void {
+    const gain = 10 ** (-14 / 20);
+    if (!playSegment('place1', { group: 'cubeCrack', variants: 5, priority: 'coin', rate: 1.4, rateVariation: 0.04, gain })) tone({ frequency: 728, endFrequency: 588, duration: 0.064, peak: gain, attack: 0.002, priority: 'coin' });
+  },
+  /** SG §20.1 cube removal: a pop variant at rate 1.2 on the gloopPop path, so its spacing and voice limits apply. */
+  cubePop(): void { this.gloopPop({ index: 0, base: 12 * Math.log2(1.2), gainDb: -12 }); },
   zenShake(): void {
     const at = scheduleAt();
     for (let i = 0; i < 3; i += 1) {

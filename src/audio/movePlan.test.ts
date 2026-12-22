@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onClimax, onImpact, playGameEvents, sfx } from './index';
+import { onBurst, onClimax, onImpact, playGameEvents, sfx } from './index';
 import { planMove } from './movePlan';
 import type { GameEvent } from '../core/types';
 
@@ -30,6 +30,16 @@ describe('SG §13.3 and §13.4 move audio plan', () => {
     onImpact(planMove(events));
     expect(harmony).toHaveBeenCalledTimes(1);
     expect(sparkle).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays one crack at impact and routes cube bursts past the gloop pop ladder', () => {
+    const crack = vi.spyOn(sfx, 'cubeCrack').mockImplementation(() => undefined);
+    const cubePop = vi.spyOn(sfx, 'cubePop').mockImplementation(() => undefined);
+    const gloopPop = vi.spyOn(sfx, 'gloopPop').mockImplementation(() => undefined);
+    onImpact(planMove(clearEvents)); expect(crack).not.toHaveBeenCalled();
+    const plan = planMove([...clearEvents, { type: 'cubes', removed: [2], cracked: [4, 5] }]);
+    onImpact(plan); onBurst(plan, -1, 'cube', false);
+    expect(crack).toHaveBeenCalledTimes(1); expect(cubePop).toHaveBeenCalledTimes(1); expect(gloopPop).not.toHaveBeenCalled();
   });
 
   it('does not play newBest at input and gives All Clear stinger priority', () => {

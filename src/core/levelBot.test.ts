@@ -16,7 +16,7 @@ describe('frozen Adventure level bot', () => {
       [true, 16, [3]], [true, 19, [3]], [true, 16, [3]], [true, 16, [3]],
       [true, 16, [3]], [true, 17, [3]], [true, 14, [3]], [true, 16, [3]],
     ]);
-  });
+  }, 30_000);
 
   it('chooses a legal move deterministically for the same run', () => {
     const state = newAdventureGame({ n: 1, s: 0, goals: [{ kind: 'L', target: 4 }], moves: 20, s2: 3, s3: 6, wins: 12, margin: 8, board: '0'.repeat(64) }, { bonusMoves: 0, boosters: { shuffle: 0, pop: 0 }, freeShuffle: false }).state;

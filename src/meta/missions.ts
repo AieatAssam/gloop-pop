@@ -25,17 +25,19 @@ function missionAtId(id: string): MissionDef | undefined {
  return undefined;
 }
 export function rollDay(save: SaveV2, dayKey: string): SaveV2 {
- if (save.missions.day === dayKey) return save;
- const next = structuredClone(save); const dayPos = dayNumber(dayKey) - 1; const oldSlots = next.missions.slots; next.missions.shownToday = [];
+ const newDay = save.missions.day !== dayKey; const complete = SLOTS.every((_, index) => save.missions.slots[index]);
+ if (!newDay && complete) return save;
+ const next = structuredClone(save); const dayPos = dayNumber(dayKey) - 1; const oldSlots = next.missions.slots; if (newDay) next.missions.shownToday = [];
  const slots = SLOTS.map((slot, index) => {
   const old = oldSlots[index];
-  if (old && !old.claimed) return old;
+  // A slot dropped by sanitize is refilled at once; the others only change on a new day.
+  if (old && (!old.claimed || !newDay)) return old;
   const issued = issue(slot, dayPos, (mission) => available(mission.id, next), next.missions.shownToday);
   next.missions.shownToday.push(issued.mission.id);
   return { id: issued.mission.id, pos: issued.pos, progress: 0, claimed: false, issued: dayKey };
  });
- next.missions.slots = slots; next.missions.day = dayKey; next.missions.rerollDay = null;
- if (slots.every((slot, index) => oldSlots[index]?.claimed)) next.missions.setPaid = false;
+ next.missions.slots = slots; next.missions.day = dayKey; if (newDay) next.missions.rerollDay = null;
+ if (newDay && slots.every((slot, index) => oldSlots[index]?.claimed)) next.missions.setPaid = false;
  return next;
 }
 
@@ -49,7 +51,7 @@ export function addMissionProgress(save: SaveV2, state: GameState, events: reado
  const clearedCells = new Set<number>(); for (const event of events) if (event.type === 'cleared') event.cells.forEach((cell) => clearedCells.add(cell));
  const popped = events.reduce((sum, event) => sum + (event.type === 'popped' ? event.gloops.reduce((total, gloop) => total + gloop.cells.filter((cell) => !clearedCells.has(cell)).length, 0) : 0), 0);
  for (let index = 0; index < next.missions.slots.length; index += 1) {
-  const slot = next.missions.slots[index]!; if (slot.claimed) continue; const mission = missionAtId(slot.id); if (!mission) continue;
+  const slot = next.missions.slots[index]; if (!slot || slot.claimed) continue; const mission = missionAtId(slot.id); if (!mission) continue;
   let amount = 0; const zenScore = state.mode === 'zen' && (mission.kind === 'score' || mission.kind === 'totalScore');
   if (!zenScore) switch (mission.kind) {
    case 'lines': amount = lines; break;
@@ -57,10 +59,11 @@ export function addMissionProgress(save: SaveV2, state: GameState, events: reado
    case 'popped': amount = popped; break;
    case 'bigPops': amount = bigPops; break;
    case 'hugePops': amount = hugePops; break;
-   case 'combo': amount = Math.max(0, state.bestCombo); break;
+   case 'combo': amount = events.reduce((max, event) => event.type === 'comboUp' ? Math.max(max, event.combo) : max, 0); break;
    case 'multi': amount = events.filter((event) => event.type === 'cleared' && event.rows.length + event.cols.length >= 2).length; break;
    case 'score': amount = state.score; break;
-   case 'runs': amount = events.some((event) => event.type === 'gameOver' || event.type === 'levelWon' || event.type === 'levelLost') ? 1 : 0; break;
+   // An untouched run or level is not a run (same rule as finishRun).
+   case 'runs': amount = state.stats.placements > 0 && events.some((event) => event.type === 'gameOver' || event.type === 'levelWon' || event.type === 'levelLost') ? 1 : 0; break;
    case 'adventureWins': amount = mission.id === 'adv3star' ? events.filter((event) => event.type === 'levelWon' && event.stars === 3).length : events.filter((event) => event.type === 'levelWon').length; break;
    case 'flavour': {
     for (const event of events) if (event.type === 'cleared') for (let cellIndex = 0; cellIndex < event.cells.length; cellIndex += 1) if (event.flavoursByCell[cellIndex] === mission.flavour) amount += 1;
@@ -80,16 +83,16 @@ export function addMissionProgress(save: SaveV2, state: GameState, events: reado
  return { save: next, done };
 }
 
-export function claimMission(save: SaveV2, slotIndex: number): { save: SaveV2; coins: number; xp: number; setBonus: boolean; levels: number[]; unlocked: AchievementDef[] } {
- const slot = save.missions.slots[slotIndex]; if (!slot || slot.claimed || slot.progress < (missionAtId(slot.id)?.target ?? Infinity)) return { save, coins: 0, xp: 0, setBonus: false, levels: [], unlocked: [] };
+export function claimMission(save: SaveV2, slotIndex: number): { save: SaveV2; coins: number; xp: number; setBonus: boolean; levels: number[]; unlocked: AchievementDef[]; items: string[] } {
+ const slot = save.missions.slots[slotIndex]; if (!slot || slot.claimed || slot.progress < (missionAtId(slot.id)?.target ?? Infinity)) return { save, coins: 0, xp: 0, setBonus: false, levels: [], unlocked: [], items: [] };
  const def = missionAtId(slot.id)!; const reward = rewards[def.slot]; const next = structuredClone(save); next.missions.slots[slotIndex]!.claimed = true; next.missions.finished += 1; next.stats.missionsDone += 1;
  const achievements = grantAchievements(next);
  let result = grantXp(achievements.save, reward.xp); result.save.profile.coins += reward.coins; result.save.profile.coinsEarned += reward.coins;
  let setBonus = false;
  if (result.save.missions.slots.length === 3 && result.save.missions.slots.every((item) => item.claimed) && !result.save.missions.setPaid) {
-  result.save.missions.setPaid = true; result.save.profile.coins += 50; result.save.profile.coinsEarned += 50; const priorLevels = result.levels; const bonus = grantXp(result.save, 50); result = { ...bonus, coins: reward.coins + 50, levels: [...priorLevels, ...bonus.levels] }; setBonus = true;
+  result.save.missions.setPaid = true; result.save.profile.coins += 50; result.save.profile.coinsEarned += 50; const prior = result; const bonus = grantXp(result.save, 50); result = { ...bonus, coins: reward.coins + 50, levels: [...prior.levels, ...bonus.levels], unlocked: [...prior.unlocked, ...bonus.unlocked] }; setBonus = true;
  }
- return { save: result.save, coins: reward.coins + (setBonus ? 50 : 0), xp: reward.xp + (setBonus ? 50 : 0), setBonus, levels: result.levels, unlocked: achievements.unlocked };
+ return { save: result.save, coins: reward.coins + (setBonus ? 50 : 0), xp: reward.xp + (setBonus ? 50 : 0), setBonus, levels: result.levels, unlocked: achievements.unlocked, items: result.unlocked };
 }
 
 

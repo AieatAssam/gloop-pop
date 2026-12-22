@@ -27,7 +27,8 @@ interface LowPriorityRequestInit extends RequestInit { priority?: 'high' | 'low'
 function fetchBytes(url: string, lowPriority = false): Promise<ArrayBuffer> {
   const options: LowPriorityRequestInit = lowPriority ? { priority: 'low' } : {};
   return fetch(url, options).then((response) => {
-    if (!response.ok) throw new Error(`Audio request failed (${response.status})`);
+    // spec-note: Capacitor answers MP3 requests without an HTTP response, so WKWebView may report status 0; a bad body still fails to decode.
+    if (!response.ok && response.status !== 0) throw new Error(`Audio request failed (${response.status})`);
     return response.arrayBuffer();
   });
 }

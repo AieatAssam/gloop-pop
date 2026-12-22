@@ -6,7 +6,7 @@ import type { BoardView, DragView, ReturnView } from '../render/boardView';
 import type { Layout } from '../render/layout';
 import { createHeldPiece, resetHeldPiece, updateHeldPiece, type HeldPieceState } from '../render/heldPiece';
 
-export interface PointerInput { drag: DragView | undefined; returning: ReturnView | undefined; snapChanged: boolean; placementOrigin: { x: number; y: number } | undefined; pointerMove(x: number, y: number, pointerType: string): void; pointerDown(x: number, y: number, pointerType: string): void; pointerUp(x: number, y: number, pointerType: string): void; advance(realDtMs: number, reduced: boolean): void; cancel(): void }
+export interface PointerInput { drag: DragView | undefined; returning: ReturnView | undefined; snapChanged: boolean; placementOrigin: { x: number; y: number } | undefined; pointerMove(x: number, y: number, pointerType: string, id?: number): void; pointerDown(x: number, y: number, pointerType: string, id?: number): void; pointerUp(x: number, y: number, pointerType: string, id?: number): void; advance(realDtMs: number, reduced: boolean): void; /** With an id, cancels only the drag that finger holds. */ cancel(id?: number): void }
 export interface PointerCanvasRect { left: number; top: number; width: number; height: number }
 export function snapVelocityAllowed(speedCellsPerSecond: number): boolean { return Number.isFinite(speedCellsPerSecond) && speedCellsPerSecond <= 8; }
 export function fingerBoardOrigin(x: number, y: number, pointerType: string, width: number, height: number, cellSize: number): { x: number; y: number } {
@@ -26,7 +26,9 @@ export function pointerDropPoint(row: number, col: number, width: number, height
 export function createPointerInput(view: BoardView, getLayout: () => Layout, getState: () => GameState, place: (slot: number, row: number, col: number) => void): PointerInput {
   type DragModel = DragView & { held: HeldPieceState };
   const dragBuffer: DragModel = { slot: 0, x: 0, y: 0, pointerType: 'mouse', selected: false, held: createHeldPiece(0, 0) };
-  let drag: DragModel | undefined; let clickSelected = -1;
+  let drag: DragModel | undefined;
+  // One finger owns a drag from down to up; other fingers are ignored. A click-selected piece has no owner.
+  let owner = 0; let downX = 0; let downY = 0; const foreign = (id: number): boolean => drag !== undefined && !drag.selected && id !== owner;
   let returning: (ReturnView & { startX: number; startY: number; targetX: number; targetY: number; elapsed: number; startScale: number; endScale: number; cell: number }) | undefined;
   let snapChanged = false;
   let placementOrigin: { x: number; y: number } | undefined;
@@ -35,25 +37,26 @@ export function createPointerInput(view: BoardView, getLayout: () => Layout, get
     get drag() { return drag; },
     get returning() { return returning; },
     get snapChanged() { return snapChanged; },
-    pointerMove(x, y, type) { if (drag) { drag.x = x; drag.y = y; drag.pointerType = type; } else if (clickSelected >= 0) { drag = dragBuffer; drag.slot = clickSelected; drag.x = x; drag.y = y; drag.pointerType = type; drag.selected = true; initializeHeld(); } },
-    pointerDown(x, y, type) {
+    pointerMove(x, y, type, id = 0) { if (foreign(id)) return; if (drag) { drag.x = x; drag.y = y; drag.pointerType = type; } },
+    pointerDown(x, y, type, id = 0) {
+      if (foreign(id)) return;
       const state = getState(); const slot = view.slotAt(x, y, getLayout(), state);
-      if (slot >= 0) { drag = dragBuffer; drag.slot = slot; drag.x = x; drag.y = y; drag.pointerType = type; drag.selected = false; initializeHeld(); clickSelected = -1; return; }
-      if (drag?.selected) { this.pointerUp(x, y, type); return; }
-      const cell = view.cellAt(x, y, getLayout());
-      if (clickSelected >= 0 && cell) tryPlace(clickSelected, cell.row, cell.col);
+      if (slot >= 0) { owner = id; downX = x; downY = y; drag = dragBuffer; drag.slot = slot; drag.x = x; drag.y = y; drag.pointerType = type; drag.selected = false; initializeHeld(); return; }
+      if (drag?.selected) this.pointerUp(x, y, type, id);
     },
-    pointerUp(x, y, type) {
-      if (!drag) return; const released = drag; const slot = released.slot; const selected = released.selected; drag = undefined;
+    pointerUp(x, y, type, id = 0) {
+      if (!drag || foreign(id)) return; const released = drag; const slot = released.slot; const selected = released.selected; drag = undefined;
       const layout = getLayout(); const state = getState(); const piece = state.tray[slot]; if (!piece) return;
       const def = PIECES[piece.defId]!; const c = layout.cellSize; const gx = layout.board.x + (layout.board.width - c * 8) / 2; const gy = layout.board.y + (layout.board.height - c * 8) / 2;
       const target = pointerReleaseCell(x, y, type, def.w, def.h, layout); const px = target.x; const py = target.y;
       const { row, col } = target;
       const best = nearestSnap(state, slot, px, py, gx, gy, c, row, col); let placed = false;
-      if (best) { pointerOrigin(released, def.w, def.h, c); placed = tryPlace(slot, best.row, best.col); clickSelected = -1; }
-      else if (selected && view.cellAt(x, y, layout)) { const cell = view.cellAt(x, y, layout)!; placed = tryPlace(slot, cell.row, cell.col); }
-      else clickSelected = selected ? slot : -1;
-      if (!placed && !selected) startReturn(released, layout, state);
+      if (best) { pointerOrigin(released, def.w, def.h, c); placed = tryPlace(slot, best.row, best.col); }
+      // A click only places where the ghost shows; anywhere else the selected piece stays in hand.
+      else if (selected) { drag = released; return; }
+      // SG §8.3 click-click: a mouse click that never left the piece keeps it in hand until the next click.
+      else if (type === 'mouse' && Math.hypot(x - downX, y - downY) < 6) { released.selected = true; drag = released; return; }
+      if (!placed) startReturn(released, layout, state);
     },
     advance(realDtMs, reduced) {
       snapChanged = false;
@@ -81,7 +84,7 @@ export function createPointerInput(view: BoardView, getLayout: () => Layout, get
       const transform = updateHeldPiece(drag.held, target.x, target.y, realDtMs, c, reduced, target.x + magnetX, target.y + magnetY, followRate, damping, layout.trayCellSize / c);
       drag.drawX = transform.x; drag.drawY = transform.y; drag.tilt = transform.tilt; drag.stretch = transform.stretch; drag.stretchAngle = transform.stretchAngle; drag.shear = transform.shear; drag.pickupScale = transform.pickupScale; drag.lift = transform.lift; drag.grabSx = transform.grabSx; drag.grabSy = transform.grabSy;
     },
-    cancel() { drag = undefined; returning = undefined; clickSelected = -1; },
+    cancel(id) { if (id !== undefined && (!drag || drag.selected || id !== owner)) return; drag = undefined; returning = undefined; },
   };
   function initializeHeld(): void {
     if (!drag) return; const layout = getLayout(); const piece = getState().tray[drag.slot]; if (!piece) return;

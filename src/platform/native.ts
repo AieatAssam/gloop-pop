@@ -2,7 +2,7 @@ interface CapacitorRuntime {
   getPlatform?(): string;
   isNativePlatform?(): boolean;
 }
-interface NativeWindow extends Window { Capacitor?: CapacitorRuntime }
+interface NativeWindow extends Window { Capacitor?: CapacitorRuntime; gloopHapticsSupported?: boolean; gloopSaveBackup?: string }
 
 export function isNativeRuntime(): boolean {
   if (typeof window === 'undefined') return false;
@@ -49,7 +49,7 @@ export function shareSiteUrl(): string {
   return `${location.host}${basePath}`;
 }
 
-// Native-only plugin contract for the Android GloopShare plugin (share sheet and external browser).
+// Native-only plugin contract for the Android and iOS GloopShare plugins (share sheet and external browser).
 export interface GloopSharePlugin {
   shareImage(options: { base64: string; filename: string; text?: string }): Promise<void>;
   shareText(options: { text: string }): Promise<void>;
@@ -59,7 +59,16 @@ export interface GloopSharePlugin {
 let sharePlugin: Promise<GloopSharePlugin> | undefined;
 // Loaded lazily so the web bundle never pulls the Capacitor core into the first paint.
 function gloopShare(): Promise<GloopSharePlugin> {
-  sharePlugin ??= import('@capacitor/core').then(({ registerPlugin }) => registerPlugin<GloopSharePlugin>('GloopShare'));
+  // spec-note: a Capacitor plugin proxy answers every property, including `then`. Returned from a promise it counts
+  // as a thenable that never settles, so a plain object with the three methods is returned instead.
+  sharePlugin ??= import('@capacitor/core').then(({ registerPlugin }) => {
+    const plugin = registerPlugin<GloopSharePlugin>('GloopShare');
+    return {
+      shareImage: (options) => plugin.shareImage(options),
+      shareText: (options) => plugin.shareText(options),
+      openUrl: (options) => plugin.openUrl(options),
+    };
+  });
   return sharePlugin;
 }
 
@@ -85,4 +94,43 @@ export async function nativeOpenUrl(url: string): Promise<void> {
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('Only http and https links can open natively.');
   await (await gloopShare()).openUrl({ url: parsed.href });
+}
+
+interface GloopHapticsPlugin { play(options: { pattern: number[] }): Promise<void> }
+let hapticsPlugin: Promise<GloopHapticsPlugin> | undefined;
+
+/** True only on iPhones with a haptic engine; the iOS app sets the flag before the page loads. */
+export function hasNativeHaptics(): boolean {
+  return isNativeRuntime() && (window as NativeWindow).gloopHapticsSupported === true;
+}
+
+export function nativeVibrate(pattern: readonly number[]): void {
+  // Wrapped for the same reason as gloopShare().
+  hapticsPlugin ??= import('@capacitor/core').then(({ registerPlugin }) => {
+    const plugin = registerPlugin<GloopHapticsPlugin>('GloopHaptics');
+    return { play: (options) => plugin.play(options) };
+  });
+  hapticsPlugin.then((plugin) => plugin.play({ pattern: [...pattern] })).catch(() => undefined);
+}
+
+interface GloopBackupPlugin { write(options: { json: string }): Promise<void> }
+let backupPlugin: Promise<GloopBackupPlugin> | undefined;
+
+function isIosRuntime(): boolean {
+  return isNativeRuntime() && (window as NativeWindow).Capacitor?.getPlatform?.() === 'ios';
+}
+
+/** The save the iOS app kept outside the web view, as it was when the app started. */
+export function nativeSaveBackup(): string | null {
+  return isIosRuntime() ? (window as NativeWindow).gloopSaveBackup ?? null : null;
+}
+
+export function writeNativeSaveBackup(json: string): void {
+  if (!isIosRuntime()) return;
+  // Wrapped for the same reason as gloopShare().
+  backupPlugin ??= import('@capacitor/core').then(({ registerPlugin }) => {
+    const plugin = registerPlugin<GloopBackupPlugin>('GloopBackup');
+    return { write: (options) => plugin.write(options) };
+  });
+  backupPlugin.then((plugin) => plugin.write({ json })).catch(() => undefined);
 }

@@ -14,7 +14,7 @@ export interface SaveV1 {
   equipped: { theme: string; skin: string; pop: string };
   best: { classic: number; expert: number };
   stats: LifetimeStats; recentClassic: number[]; achievements: Record<string, number>;
-  daily: { records: Record<string, { score: number; finished: boolean; trays: number[]; bestCombo: number; lines: number; biggestPop: number; allClears: number; freezeUsed: number }>; finished: number; best: number };
+  daily: { records: Record<string, { score: number; finished: boolean; trays: number[]; bestCombo: number; lines: number; biggestPop: number; allClears: number; freezeUsed: number; allPlaced?: true }>; finished: number; best: number };
   streak: { current: number; best: number; lastDay: string | null; freezes: number; frozenDays: string[] };
   weekly: { weekIndex: number; progress: number; claimed: boolean; runsWithCombo6: number };
   inProgress: GameState | null; dailyInProgress: GameState | null;
@@ -24,6 +24,8 @@ export interface SaveV1 {
 
 export interface SaveV2 extends Omit<SaveV1, 'v' | 'stats'> {
   v: 2;
+  /** Paused runs of the endless modes that are not in `inProgress` (see parkedRuns.ts). */
+  parked: { classic?: GameState; zen?: GameState; expert?: GameState };
   stats: LifetimeStats & { adventureWins: number; adventureLosses: number; missionsDone: number; targetsReached: number; boostersUsed: number };
   adventure: {
     frontier: number; levels: Record<string, { stars: 0 | 1 | 2 | 3; wins: number; losses: number; lossRun: number; bestScore: number }>;
@@ -42,7 +44,7 @@ export function defaultSave(createdAt = 0): SaveV2 {
     stats: { runs: {}, bestClassic: 0, bestExpert: 0, linesCleared: 0, extraCellsPopped: 0, biggestPop: 0, bestCombo: 0, allClears: 0, piecesPlaced: 0, timePlayedMs: 0, dailiesFinished: 0, bestDaily: 0, adventureWins: 0, adventureLosses: 0, missionsDone: 0, targetsReached: 0, boostersUsed: 0 },
     recentClassic: [], achievements: {}, daily: { records: {}, finished: 0, best: 0 },
     streak: { current: 0, best: 0, lastDay: null, freezes: 0, frozenDays: [] }, weekly: { weekIndex: 0, progress: 0, claimed: false, runsWithCombo6: 0 },
-    firsts: {}, inProgress: null, dailyInProgress: null, ui: { runsFinished: 0, seenTips: [] },
+    firsts: {}, inProgress: null, dailyInProgress: null, parked: {}, ui: { runsFinished: 0, seenTips: [] },
     adventure: { frontier: 1, levels: {}, winStreak: 0, bestWinStreak: 0, boosters: { moves: 0, shuffle: 0, pop: 0 }, chaptersDone: [], chaptersAllStars: [], inProgress: null },
     missions: { day: null, slots: [], rerollDay: null, shownToday: [], setPaid: false, finished: 0 } };
 }

@@ -14,4 +14,11 @@ describe('Gold pop particle styles (SG §9.3)', () => {
   it('keeps emitted particle counts unchanged', () => {
     const particles = createParticles(12); particles.emit(0, 0, 20, 1, 7, 'goldconfetti'); expect(particles.count).toBe(7);
   });
+  it('bursts sugar cubes, which have no flavour, into sugar sparkles', () => {
+    const particles = createParticles(12); particles.emit(0, 0, 20, 8, 10, 'hearts'); expect(particles.count).toBe(10);
+  });
+  it('spawns 8 cube shards that live 380 ms and one puff ring that lives 220 ms (SG §20.1)', () => {
+    const particles = createParticles(12); particles.shards(0, 0, 68); particles.puff(0, 0, 68); expect(particles.count).toBe(9);
+    particles.update(0.23); expect(particles.count).toBe(8); particles.update(0.16); expect(particles.count).toBe(0);
+  });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isAdultAnswer, makeAdultQuestion, showAdultCheck } from './adultCheck';
 
 describe('adult check', () => {
@@ -24,5 +24,14 @@ describe('adult check', () => {
     showAdultCheck(host, () => { opened += 1; }, () => 0.3);
     (host.querySelectorAll('button')[1] as HTMLButtonElement).click();
     expect(opened).toBe(1); expect(host.querySelector('form')).toBeNull();
+  });
+  it('follows the visual viewport while the iOS keyboard is open and stops when closed', () => {
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, height: 667 }); vi.stubGlobal('visualViewport', viewport); vi.stubGlobal('scrollTo', vi.fn());
+    const host = document.createElement('div'); showAdultCheck(host, () => undefined, () => 0.3);
+    const overlay = host.querySelector<HTMLElement>('.gloop-overlay')!;
+    viewport.height = 370; viewport.offsetTop = 40; viewport.dispatchEvent(new Event('resize'));
+    expect(overlay.style.height).toBe('370px'); expect(overlay.style.top).toBe('40px');
+    (host.querySelectorAll('button')[1] as HTMLButtonElement).click(); viewport.height = 667; viewport.dispatchEvent(new Event('resize'));
+    expect(overlay.style.height).toBe('370px'); vi.unstubAllGlobals();
   });
 });

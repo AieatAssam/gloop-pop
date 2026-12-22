@@ -389,3 +389,21 @@ All Clear leads plain Mega by about 0.5 LU. Both sit within −16 ± 1.
 - If the TP is still above −2.0 dBFS, drop the All Clear bodies / tinks to −11 / −15. The ladder stack is the All Clear's peak.
 - If a plain Mega TP reads above −2.0 dBFS, drop the Mega held note to −8.
 - If All Clear Mega is less than 0.3 LU above plain Mega and its TP is ≤ −2.5 dBFS, raise the All Clear bloom by 1 dB, up to −8.
+
+## 2026-12-22 · Fairer late Classic trays
+
+Classic stages 4–6 only guaranteed that one piece of a new tray fits (F1). In 300 simulated runs, 4–7% of the trays dealt there could not be fully placed in any order, and 216 runs (72%) ended on such a tray. `f2Probability` for S4–S6 went from 0 to **0.35**. Weights, stage scores and scoring are unchanged.
+
+`npm run sim -- --runs 100 --mode classic --seed 1|2|3` (median placements / median score per seed; design §8 range: 90–150 and 8,000–20,000):
+
+| S4–S6 F2 | Seed 1 | Seed 2 | Seed 3 | Result |
+|---:|---:|---:|---:|---|
+| 0 (before) | 114 / 17,073 | 120 / 17,577 | 116.5 / 17,244 | in range |
+| 0.15 | 117 / 17,464 | 120.5 / 17,943 | 119 / 17,855 | in range |
+| 0.25 | 124 / 18,697 | 121.5 / 18,217 | 121.5 / 18,259 | in range |
+| **0.35** | 125 / 19,339 | 130.5 / 19,492 | 122 / 18,975 | in range, chosen |
+| 0.5 | 144.5 / 22,200 | 139.5 / 21,570 | 123 / 19,261 | score too high |
+
+Runs that ended on an impossible tray, two sets of 300: 216 and 224 before, 203 and 202 after. The gain is modest: runs last a little longer, and most still end on an impossible tray, because that is how a late board usually locks. Going further needs harder weights to keep scores in range, which was not tried.
+
+Expert (seed 1: 68 / 11,216) is unchanged, Daily and Zen set their own F2 value, and `npm run levels:verify` passes.

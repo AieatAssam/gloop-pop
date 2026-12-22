@@ -84,3 +84,5 @@ Sound effects and music use free CC0 assets by Kenney, cbenci, JelloApocalypse, 
 ## Deploying
 
 Every push to `main` runs `.github/workflows/deploy.yml`. It runs `npm run check` and publishes `dist/` to GitHub Pages. If any check fails, nothing gets published.
+
+The Android and iOS apps wrap the same game: see `docs/android-release.md` and `docs/ios-release.md`.

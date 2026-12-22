@@ -195,3 +195,85 @@ describe('first input audio initialization', () => {
     expect(engine.activeVoiceCount()).toBe(before);
   });
 });
+
+describe('WebKit context recovery', () => {
+  async function start(): Promise<{ engine: typeof import('./engine'); context: { state: string; currentTime: number; resume: ReturnType<typeof vi.fn>; suspend: ReturnType<typeof vi.fn> }; fire: (type: string) => void; page: { hidden: boolean }; clock: { ms: number }; started: { oscillator: number } }> {
+    const started = { oscillator: 0 };
+    const context = fakeAudioContext(started) as unknown as { state: string; currentTime: number; resume: ReturnType<typeof vi.fn>; suspend: ReturnType<typeof vi.fn> };
+    const listeners = new Map<string, (() => void)[]>();
+    const addEventListener = (type: string, listener: () => void): void => { listeners.set(type, [...(listeners.get(type) ?? []), listener]); };
+    const page = { hidden: false, addEventListener };
+    const clock = { ms: 1000 };
+    vi.stubGlobal('window', { addEventListener });
+    vi.stubGlobal('document', { ...page, get hidden() { return page.hidden; }, createElement: () => ({ canPlayType: () => '' }) });
+    vi.stubGlobal('performance', { now: () => clock.ms });
+    vi.stubGlobal('AudioContext', vi.fn(function () { return context; }));
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    const engine = await import('./engine');
+    engine.initAudioOnFirstInput();
+    context.resume.mockClear(); context.suspend.mockClear();
+    const fire = (type: string): void => { for (const listener of listeners.get(type) ?? []) listener(); };
+    return { engine, context, fire, page, clock, started };
+  }
+
+  it('resumes an interrupted context on the next input', async () => {
+    const { engine, context } = await start();
+    context.state = 'interrupted';
+    engine.initAudioOnFirstInput();
+    expect(context.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['pointerup', 'touchend', 'click'])('resumes on %s, a gesture WebKit accepts for unlock', async (type) => {
+    const { context, fire } = await start();
+    context.state = 'suspended';
+    fire(type);
+    expect(context.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a closed context alone', async () => {
+    const { engine, context } = await start();
+    context.state = 'closed';
+    engine.initAudioOnFirstInput();
+    expect(context.resume).not.toHaveBeenCalled();
+  });
+
+  it('handles rejected suspend and resume on visibility changes', async () => {
+    const { context, fire, page } = await start();
+    const handled: unknown[] = [];
+    const rejected = (): { catch: (handler: (error: Error) => void) => void } => ({ catch: (handler) => { handled.push(handler); } });
+    context.suspend.mockImplementation(rejected);
+    context.resume.mockImplementation(rejected);
+    page.hidden = true; fire('visibilitychange');
+    page.hidden = false; fire('visibilitychange');
+    expect(handled).toHaveLength(2);
+  });
+
+  it('restarts a running context whose clock stayed frozen after backgrounding', async () => {
+    const { context, fire, page, clock } = await start();
+    context.currentTime = 5;
+    page.hidden = true; fire('visibilitychange');
+    page.hidden = false; fire('visibilitychange');
+    context.suspend.mockClear(); context.resume.mockClear();
+    clock.ms += 100; fire('pointerup');
+    expect(context.suspend).not.toHaveBeenCalled();
+    clock.ms += 600; fire('pointerup');
+    expect(context.suspend).toHaveBeenCalledTimes(1);
+    expect(context.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not restart a context whose clock is advancing', async () => {
+    const { context, fire, clock } = await start();
+    fire('pointerup');
+    for (let tap = 0; tap < 3; tap += 1) { clock.ms += 600; context.currentTime += 0.6; fire('pointerup'); }
+    expect(context.suspend).not.toHaveBeenCalled();
+  });
+
+  it('does not queue voices while interrupted, so they cannot fire together on resume', async () => {
+    const { engine, context, started } = await start();
+    const { tone } = await import('./synth');
+    context.state = 'interrupted';
+    for (let cue = 0; cue < 5; cue += 1) tone({ frequency: 440, duration: 0.1, peak: 0.1 });
+    expect(started.oscillator).toBe(0);
+    expect(engine.activeVoiceCount()).toBe(0);
+  });
+});

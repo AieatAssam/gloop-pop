@@ -12,7 +12,7 @@ import { drawGloop, setColourBlindPatterns } from './gloopRenderer';
 
 const skinMap: Record<string, SkinId> = { plain: 'plain', googly: 'googlyEyes', freckles: 'freckles', catears: 'catEars', glasses: 'glasses', mustache: 'mustache', bowtie: 'bowtie', crown: 'crown' };
 const gradient = { addColorStop: (): void => undefined };
-const context = new Proxy({ createLinearGradient: () => gradient, createRadialGradient: () => gradient }, {
+const context = new Proxy({ createLinearGradient: () => gradient, createRadialGradient: () => gradient, getTransform: () => ({ a: 2 }), createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }) }, {
   get(target, key: string) { return key in target ? target[key as keyof typeof target] : () => undefined; },
 }) as unknown as CanvasRenderingContext2D;
 

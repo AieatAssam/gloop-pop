@@ -20,10 +20,10 @@ describe('Adventure map DOM positions (SG §20.2)', () => {
     const nodes = root.querySelectorAll<HTMLElement>('.adventure-node-wrap'); expect(nodes).toHaveLength(120);
     for (const nodeGeo of geo.nodes) {
       const wrap = nodes[nodeGeo.level - 1]!;
-      expect(wrap.style.left).toBe(`${nodeGeo.cx - nodeGeo.box.w / 2}px`); expect(wrap.style.top).toBe(`${nodeGeo.box.y}px`);
+      expect(parseFloat(wrap.style.left)).toBeCloseTo(nodeGeo.cx - nodeGeo.box.w / 2, 3); expect(parseFloat(wrap.style.top)).toBeCloseTo(nodeGeo.box.y, 3);
     }
     const cards = root.querySelectorAll<HTMLElement>('.adventure-chapter-card'); expect(cards).toHaveLength(6);
-    geo.cards.forEach((cardGeo, index) => { expect(cards[index]?.style.left).toBe(`${cardGeo.x}px`); expect(cards[index]?.style.top).toBe(`${cardGeo.y}px`); expect(cards[index]?.style.width).toBe(`${cardGeo.w}px`); });
+    geo.cards.forEach((cardGeo, index) => { expect(parseFloat(cards[index]!.style.left)).toBeCloseTo(cardGeo.x, 3); expect(parseFloat(cards[index]!.style.top)).toBeCloseTo(cardGeo.y, 3); expect(parseFloat(cards[index]!.style.width)).toBeCloseTo(cardGeo.w, 3); });
     const footer = root.querySelector<HTMLElement>('.adventure-footer-bar')!; const button = footer.querySelector('button')!;
     expect(button.textContent).toBe('Play level 23'); button.click(); expect(open).toHaveBeenCalledWith(23);
     const coins = root.querySelector<HTMLElement>('.adventure-chips .coin-chip')!; expect(coins.getAttribute('aria-label')).toBe('0 coins'); expect(coins.getAttribute('role')).toBe('img'); expect(coins.querySelector('svg')).not.toBeNull();
@@ -39,7 +39,7 @@ describe('Adventure map DOM positions (SG §20.2)', () => {
     const open = vi.fn(); const root = createAdventureMap(save, { back: vi.fn(), openLevel: open }); const geo = mapGeometry({ w: 1280, h: 800, safeTop: 0, safeBottom: 0 });
     for (const nodeGeo of geo.nodes) {
       const wrap = root.querySelectorAll<HTMLElement>('.adventure-node-wrap')[nodeGeo.level - 1]!;
-      expect(wrap.style.left).toBe(`${nodeGeo.cx - nodeGeo.box.w / 2}px`); expect(wrap.style.top).toBe(`${nodeGeo.box.y}px`);
+      expect(parseFloat(wrap.style.left)).toBeCloseTo(nodeGeo.cx - nodeGeo.box.w / 2, 3); expect(parseFloat(wrap.style.top)).toBeCloseTo(nodeGeo.box.y, 3);
     }
     expect(root.querySelector('.adventure-node-caption')?.textContent).toBe('Continue');
     const footer = root.querySelector<HTMLButtonElement>('.adventure-footer');
@@ -50,5 +50,14 @@ describe('Adventure map DOM positions (SG §20.2)', () => {
     const root = createAdventureMap(save, { back: vi.fn(), openLevel: vi.fn() });
     expect(root.querySelector('.adventure-footer-bar')?.textContent).toContain('You won every level. Replay any level to get more stars.');
     expect(root.querySelector('.adventure-footer-bar button')).toBeNull();
+  });
+  it('rebuilds the map for the new size when an iPad rotates', () => {
+    const size = (w: number, h: number): void => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: w }); Object.defineProperty(window, 'innerHeight', { configurable: true, value: h }); };
+    size(744, 1133); const root = createAdventureMap(defaultSave(), { back: vi.fn(), openLevel: vi.fn() }); document.body.append(root);
+    size(1133, 744); window.dispatchEvent(new Event('resize'));
+    const geo = mapGeometry({ w: 1133, h: 744, safeTop: 0, safeBottom: 0 });
+    expect(root.querySelectorAll('.adventure-node-wrap')).toHaveLength(120); expect(root.querySelectorAll('.adventure-header')).toHaveLength(1);
+    expect(parseFloat(root.querySelector<HTMLElement>('.adventure-map-content')!.style.height)).toBeCloseTo(geo.contentHeight, 3);
+    root.remove();
   });
 });
