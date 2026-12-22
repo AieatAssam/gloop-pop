@@ -1,4 +1,5 @@
 // SG §20.3: compact modal card with pictured goals, moves and star thresholds.
+import { createArtCanvas } from '../render/density';
 import { levelParams, type LevelDef, type LevelGoal } from '../core/levels';
 import { createMiniGloop } from '../render/miniGloop';
 import { S, formatNumber } from './strings';
@@ -85,7 +86,7 @@ function animateBalance(element: HTMLElement, start: number, end: number): void 
   requestAnimationFrame(tick);
 }
 function goalRow(goal: LevelGoal, hasHardCubes: boolean): HTMLElement {
-  const row = document.createElement('div'); row.className = 'adventure-goal-row'; const art = document.createElement('canvas'); art.width = 48; art.height = 48; art.setAttribute('aria-hidden', 'true');
+  const row = document.createElement('div'); row.className = 'adventure-goal-row'; const art = createArtCanvas(48, 48); art.setAttribute('aria-hidden', 'true');
   if (goal.kind === 'F' && goal.flavour) { const ctx = art.getContext('2d'); if (ctx) ctx.drawImage(createMiniGloop(goal.flavour, 'idle'), 0, 0, 48, 48); }
   else { const ctx = art.getContext('2d'); if (ctx) {
     if (goal.kind === 'B') { const cells = [0, 8, 16]; drawGloop(ctx, { flavour: 1, cells, bfs: cells, largestSquare: largestSquare(cells) }, 12, 7, 7, 0, 'happy'); }

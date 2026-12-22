@@ -1,4 +1,5 @@
 // SG §20.2: map geometry, nodes, path, chapter cards and fixed footer bar.
+import { createArtCanvas } from '../../render/density';
 import type { SaveV2 } from '../../meta/saveSchema';
 import { levelParams } from '../../core/levels';
 import { createMiniGloop } from '../../render/miniGloop';
@@ -47,12 +48,12 @@ function createMapParts(save: SaveV2, actions: MapActions): { parts: HTMLElement
     node.setAttribute('aria-label', S.adventureNodeAria(level, state?.stars ?? 0, params.band === 'hard', level === save.adventure.frontier && !won, !unlocked));
     if (unlocked) node.addEventListener('click', () => actions.openLevel(level));
     if (level === save.adventure.frontier && !won) {
-      const art = document.createElement('canvas'); art.width = 40; art.height = 40; art.className = 'adventure-node-art'; art.style.left = `${(nodeGeo.box.w - 40) / 2}px`;
+      const art = createArtCanvas(40, 40); art.className = 'adventure-node-art'; art.style.left = `${(nodeGeo.box.w - 40) / 2}px`;
       const ctx = art.getContext('2d'); if (ctx) ctx.drawImage(createMiniGloop(FLAVOURS[params.chapter - 1] ?? 1, 'idle'), 0, 0, 40, 40); wrap.append(art);
     }
     wrap.append(node);
     if (pausedLevel === level) { const label = document.createElement('small'); label.textContent = S.continue; label.className = 'adventure-node-caption'; wrap.append(label); }
-    else if (!unlocked) { const lock = document.createElement('small'); lock.textContent = S.lock; lock.className = 'adventure-node-caption'; wrap.append(lock); }
+    else if (!unlocked) { const lock = document.createElement('small'); lock.innerHTML = iconMarkup('lock'); lock.className = 'adventure-node-lock'; wrap.append(lock); }
     else if (won) { const starsLabel = document.createElement('small'); starsLabel.textContent = '★'.repeat(state?.stars ?? 0) + '☆'.repeat(3 - (state?.stars ?? 0)); starsLabel.className = 'adventure-node-stars'; wrap.append(starsLabel); }
     if (params.band === 'hard') { const hard = document.createElement('small'); hard.textContent = S.hard; hard.className = 'adventure-node-hard'; wrap.append(hard); }
     content.append(wrap);
@@ -61,7 +62,7 @@ function createMapParts(save: SaveV2, actions: MapActions): { parts: HTMLElement
   column.append(content); scroll.append(column);
   const target = Math.max(1, Math.min(120, pausedLevel ?? save.adventure.frontier));
   const footerBar = document.createElement('footer'); footerBar.className = 'adventure-footer-bar';
-  footerBar.style.width = `${geometry.colW}px`; footerBar.style.height = `calc(${geometry.barHeight}px + var(--safe-area-bottom))`;
+  footerBar.style.height = `calc(${geometry.barHeight}px + var(--safe-area-bottom))`;
   if (save.adventure.frontier > 120) { const done = document.createElement('p'); done.className = 'adventure-all-won'; done.textContent = S.allLevelsWon; footerBar.append(done); }
   else { const play = button(pausedLevel === target ? S.continueLevel(target) : S.playLevel(target), 'button button--primary adventure-footer', () => actions.openLevel(target)); footerBar.append(play); }
   return { parts: [header, scroll, footerBar], scroll, geometry, target };
@@ -69,7 +70,7 @@ function createMapParts(save: SaveV2, actions: MapActions): { parts: HTMLElement
 function chapterCard(save: SaveV2, chapter: number, pos: MapGeometry['cards'][number]): HTMLElement {
   const card = document.createElement('section'); card.className = 'adventure-chapter-card';
   card.style.left = `${pos.x}px`; card.style.top = `${pos.y}px`; card.style.width = `${pos.w}px`; card.style.height = `${pos.h}px`;
-  const art = document.createElement('canvas'); art.width = 72; art.height = 72; const ctx = art.getContext('2d'); if (ctx) ctx.drawImage(createMiniGloop(FLAVOURS[chapter - 1] ?? 1, 'idle'), 0, 0, 72, 72);
+  const art = createArtCanvas(72, 72); const ctx = art.getContext('2d'); if (ctx) ctx.drawImage(createMiniGloop(FLAVOURS[chapter - 1] ?? 1, 'idle'), 0, 0, 72, 72);
   const copy = document.createElement('div'); copy.className = 'adventure-chapter-copy'; const heading = document.createElement('strong'); heading.textContent = S.chapter(chapter, S.adventureChapterName(chapter));
   const earned = Array.from({ length: 20 }, (_, index) => save.adventure.levels[String((chapter - 1) * 20 + index + 1)]?.stars ?? 0).reduce<number>((sum, value) => sum + value, 0);
   const progress = document.createElement('small'); progress.textContent = S.chapterStars(earned);

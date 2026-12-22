@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRaster } from './raster.mjs';
+import { drawJelly, drawJellyFace } from './jelly.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const defaultOutput = join(root, '..', 'public');
@@ -16,7 +17,7 @@ export async function generateIcons(outputDirectory = defaultOutput) {
   await writePNG(join(outputDirectory, 'icon-maskable-512.png'), renderAppIcon(512, colors, true));
   await writePNG(join(outputDirectory, 'apple-touch-icon.png'), renderAppIcon(180, colors, false));
   await writePNG(join(iosAssets, 'AppIcon.appiconset/AppIcon-1024.png'), renderAppIcon(1024, colors, false, true));
-  for (const scale of [1, 2, 3]) await writePNG(join(iosAssets, `Splash.imageset/splash@${scale}x.png`), renderSplash(180 * scale, colors));
+  for (const scale of [1, 2, 3]) await writePNG(join(iosAssets, `Splash.imageset/splash@${scale}x.png`), renderSplash(240 * scale, colors));
   await writePNG(join(outputDirectory, 'og.png'), renderOgImage(colors));
   await writeFile(join(outputDirectory, 'favicon.svg'), favicon(colors));
   await writeFile(join(outputDirectory, 'manifest.webmanifest'), `${JSON.stringify({
@@ -32,13 +33,14 @@ export async function generateIcons(outputDirectory = defaultOutput) {
 
 function renderSplash(size, c) {
   const image = createRaster(size, size);
-  drawGloop(image, size / 2, size * .56, size, size, c, 'cherry');
+  // The gloop is 180 pt; the rest of the 240 pt picture lets its glow fade out before the edge.
+  drawGloop(image, size / 2, size * .545, size * .75, size * .75, c, 'cherry');
   return image.encodePNG();
 }
 
 function iconColours(palette) {
   const midnight = palette.theme.midnight;
-  return { sky: midnight.skyTop, skyLow: midnight.skyBottom, ink: palette.face.ink, cherry: palette.flavour.cherry, lemon: palette.flavour.lemon, orange: palette.flavour.orange, blueberry: palette.flavour.blueberry, grape: palette.flavour.grape, bubblegum: palette.flavour.bubblegum, apple: palette.flavour.apple, white: palette.face.eyeWhite, blush: palette.face.blush, mouth: palette.face.mouthInside, gold: palette.ui.gold, topperStem: palette.topper.stem, topperLeaf: palette.topper.leaf, topperLeafDark: palette.topper.leafDark };
+  return { sky: midnight.skyTop, skyLow: midnight.skyBottom, ink: palette.face.ink, cherry: palette.flavour.cherry, lemon: palette.flavour.lemon, orange: palette.flavour.orange, blueberry: palette.flavour.blueberry, grape: palette.flavour.grape, bubblegum: palette.flavour.bubblegum, apple: palette.flavour.apple, white: palette.face.eyeWhite, blush: palette.face.blush, mouth: palette.face.mouthInside, tongue: palette.face.tongue, star: palette.theme.midnight.star, haze: palette.theme.midnight.bokehB, gold: palette.ui.gold, topperStem: palette.topper.stem, topperLeaf: palette.topper.leaf, topperLeafDark: palette.topper.leafDark };
 }
 
 // Android adaptive icons: the 108 dp foreground is full bleed, but the apple must sit inside the
@@ -68,42 +70,33 @@ function renderAdaptiveForeground(size, c) {
 
 function paintSky(image, size, c) {
   image.linearGradient(0, 0, size, size, [[0,c.sky],[1,c.skyLow]]);
-  for (let i = 0; i < 18; i += 1) image.fillCircle((i * 73 + 25) % size, (i * 47 + 12) % size, size * .006 + 1, '#FFFFFF99');
+  // A soft light behind the gloop lifts it off the dark sky.
+  image.radialGradient(size * .5, size * .54, size * .62, [[0, `${c.haze}40`], [.5, `${c.haze}24`], [1, `${c.haze}00`]]);
+  for (const [x, y, r, alpha] of [[.13, .17, .011, 'E6'], [.27, .08, .006, '99'], [.08, .36, .006, '80'], [.83, .12, .008, 'CC'], [.92, .29, .012, 'E6'], [.72, .05, .005, '80'], [.95, .5, .005, '80'], [.4, .15, .005, '80'], [.05, .62, .006, '80']]) image.fillCircle(size * x, size * y, size * r, `${c.star}${alpha}`);
 }
 
 function renderAppIcon(size, c, maskable, opaque = false) {
-  const image = createRaster(size, size); const safe = maskable ? size * .2 : size * .08;
+  const image = createRaster(size, size); const safe = maskable ? size * .15 : 0;
   paintSky(image, size, c);
   drawGloop(image, size / 2, size * .56, size - 2 * safe, size - 2 * safe, c, 'cherry');
   return image.encodePNG(opaque);
 }
 
 function drawGloop(image, cx, cy, width, height, c, flavour = 'lemon') {
-  const bodyWidth = width * .72; const bodyHeight = height * .62; const x = cx - bodyWidth / 2; const y = cy - bodyHeight / 2;
-  image.fillEllipse(cx, y + bodyHeight * .96, bodyWidth * .54, bodyHeight * .12, '#09051C77');
-  image.fillRoundRect(x - width * .025, y + height * .02, bodyWidth + width * .05, bodyHeight + height * .02, width * .17, c[flavour].outline);
-  image.fillGradientRoundRect(x, y, bodyWidth, bodyHeight, width * .16, [[0,c[flavour].light],[.38,c[flavour].base],[1,c[flavour].dark]]);
-  image.fillEllipse(cx - bodyWidth * .13, y + bodyHeight * .2, bodyWidth * .27, bodyHeight * .075, '#FFFFFF99', -.16);
-  image.fillEllipse(cx + bodyWidth * .19, y + bodyHeight * .3, bodyWidth * .1, bodyHeight * .03, '#FFFFFF66', -.16);
-  // spec-note: the app icons use a broad highlight plus the palette's three gloop tones to preserve the glossy jelly read at 64 px.
-  image.fillEllipse(cx - bodyWidth * .19, cy + bodyHeight * .13, bodyWidth * .09, bodyHeight * .045, c.blush);
-  image.fillEllipse(cx + bodyWidth * .19, cy + bodyHeight * .13, bodyWidth * .09, bodyHeight * .045, c.blush);
-  const eyeY = cy - bodyHeight * .01; const eyeRadius = bodyWidth * .065;
-  // SG §6.2 face: ink oval eyes with a catchlight, the same face the game draws.
-  for (const eyeX of [cx - bodyWidth * .15, cx + bodyWidth * .15]) {
-    image.fillEllipse(eyeX, eyeY, eyeRadius * .8, eyeRadius * 1.02, c.ink);
-    image.fillCircle(eyeX - eyeRadius * .26, eyeY - eyeRadius * .36, eyeRadius * .3, c.white);
-  }
-  image.strokeCapsule(cx - bodyWidth * .10, cy + bodyHeight * .15, cx, cy + bodyHeight * .23, width * .025, c.mouth);
-  image.strokeCapsule(cx, cy + bodyHeight * .23, cx + bodyWidth * .10, cy + bodyHeight * .15, width * .025, c.mouth);
+  const bodyWidth = width * .72; const bodyHeight = height * .62; const x = cx - bodyWidth / 2; const y = cy - bodyHeight / 2; const cell = bodyHeight / 2;
+  // spec-note: the icons draw the same soft jelly as the game (tools/jelly.mjs). The older flat body with a V-shaped mouth no longer matched it.
+  const floor = y + bodyHeight * .99; image.fillShaded(cx - bodyWidth * .7, floor - bodyHeight * .2, bodyWidth * 1.4, bodyHeight * .4, (px, py) => [.03, .01, .1, .6 * Math.exp(-(((px - cx) / (bodyWidth * .4)) ** 4) - ((py - floor) / (bodyHeight * .07)) ** 2)]);
+  drawJelly(image, x, y, bodyWidth, bodyHeight, cell, c[flavour], { sag: .035, outline: .05, glow: .3, clear: .2 });
+  drawJellyFace(image, cx, cy + bodyHeight * .03, bodyHeight * .9, c, flavour, true);
   drawFlavourTopper(image, cx, y, width, height, c, 'cherry');
 }
 
 function renderOgImage(c) {
   const image = createRaster(1200, 630);
   image.linearGradient(0, 0, 1200, 630, [[0,c.sky],[1,c.skyLow]]);
-  for (let i = 0; i < 50; i += 1) image.fillCircle((i * 167 + 31) % 1200, (i * 83 + 19) % 630, i % 7 === 0 ? 2.2 : 1.2, '#FFFFFFAA');
-  image.fillEllipse(915, 320, 290, 240, '#FFFFFF16'); image.fillEllipse(915, 320, 220, 180, '#FFFFFF13');
+  let seed = 11; const next = () => { seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 0x9e3779b9 >>> 0; seed = (seed ^ seed >>> 13) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 60; i += 1) image.fillCircle(next() * 1200, next() * 630, 1 + next() ** 3 * 2, `${c.star}AA`);
+  image.radialGradient(880, 400, 380, [[0, `${c.haze}52`], [.5, `${c.haze}20`], [1, `${c.haze}00`]]);
   // Socket tray and separate glossy groups, kept large enough to read in a 64 px preview.
   image.fillRoundRect(52, 80, 492, 492, 36, '#160C2D'); image.fillRoundRect(64, 92, 468, 468, 28, '#3C2466');
   const cell = 51; const gap = 6; const bx = 82; const by = 110;
@@ -115,19 +108,13 @@ function renderOgImage(c) {
   const span = (n) => n * cell + (n - 1) * gap;
   const boardGloop = (row, col, w, h, flavour) => {
     const colors = c[flavour]; const x = bx + col * (cell + gap); const y = by + row * (cell + gap); const bw = span(w); const bh = span(h); const k = Math.min(w, h);
-    image.fillRoundRect(x, y + 4, bw, bh, 16, '#0A05187A');
-    image.fillRoundRect(x, y, bw, bh, 16, colors.outline);
-    image.fillGradientRoundRect(x + 3, y + 3, bw - 6, bh - 7, 14, [[0,colors.light],[.38,colors.base],[1,colors.dark]]);
-    for (let i = 0; i < w; i += 1) { const sx = x + i * (cell + gap); image.fillEllipse(sx + cell * .34, y + cell * .24, cell * .17, cell * .07, '#FFFFFFAA', -.3); image.fillCircle(sx + cell * .6, y + cell * .19, cell * .045, '#FFFFFFDD'); }
-    const f = .78 * k * cell; const fx = x + bw / 2; const fy = y + bh / 2 - f * .04;
-    for (const side of [-1, 1]) { image.fillEllipse(fx + side * f * .2, fy - f * .06, f * .075, f * .095, c.ink); image.fillCircle(fx + side * f * .2 - f * .025, fy - f * .095, f * .028, c.white); image.fillEllipse(fx + side * f * .31, fy + f * .1, f * .08, f * .05, c.blush); }
-    image.strokeCapsule(fx - f * .085, fy + f * .1, fx, fy + f * .16, f * .045, c.ink); image.strokeCapsule(fx, fy + f * .16, fx + f * .085, fy + f * .1, f * .045, c.ink);
-    drawFlavourTopper(image, fx, y, bw, bh, c, flavour);
+    drawJelly(image, x - 2, y - 2, bw + 4, bh + 4, cell + gap, colors);
+    const f = .78 * k * cell * (k === 1 ? 1.18 : 1); const fx = x + bw / 2; const fy = y + bh / 2 - f * .02; drawJellyFace(image, fx, fy, f, c, flavour);
+    drawFlavourTopper(image, fx, y, Math.min(bw, bh * 1.4), bh, c, flavour);
   };
   boardGloop(0, 0, 2, 2, 'cherry'); boardGloop(0, 3, 2, 1, 'grape'); boardGloop(0, 7, 1, 2, 'bubblegum'); boardGloop(2, 5, 2, 2, 'blueberry'); boardGloop(3, 2, 3, 3, 'lemon'); boardGloop(6, 5, 3, 1, 'apple'); boardGloop(7, 0, 2, 1, 'orange');
   drawLogo(image, 880, 132, c);
   drawGloop(image, 855, 423, 325, 325, c, 'cherry');
-  image.fillEllipse(855, 572, 180, 14, '#10082466');
   return image.encodePNG();
 }
 
@@ -138,6 +125,7 @@ function drawFlavourTopper(image, cx, top, width, height, c, flavour) {
     const points = []; for (let i = 0; i < 10; i += 1) { const angle = -Math.PI / 2 + i * Math.PI / 5; const radius = width * (i % 2 ? .035 : .075); points.push([cx + Math.cos(angle) * radius, stemTop + Math.sin(angle) * radius]); }
     image.fillPolygon(points, c.blueberry.dark); image.strokeCapsule(cx, stemTop + width * .04, cx, stemBase, width * .022, c.topperStem); return;
   }
+  if (flavour === 'lemon') { image.fillPolygon([[cx - width * .045, stemBase - height * .02], [cx, stemTop - height * .01], [cx + width * .045, stemBase - height * .02]], c.lemon.dark); image.fillCircle(cx, stemBase - height * .035, width * .045, c.lemon.dark); image.fillCircle(cx - width * .012, stemBase - height * .05, width * .016, c.lemon.light); return; }
   image.strokeCapsule(cx, stemBase, cx - width * .025, stemTop, width * .035, c.topperStem);
   if (flavour === 'apple') {
     image.fillEllipse(cx - width * .055, stemTop + height * .015, width * .07, height * .035, c.topperLeaf, -.55);
@@ -145,14 +133,13 @@ function drawFlavourTopper(image, cx, top, width, height, c, flavour) {
   } else if (flavour === 'grape') {
     image.strokeCapsule(cx - width * .02, stemTop, cx + width * .07, stemTop - height * .055, width * .02, c.topperLeafDark);
     image.fillCircle(cx + width * .075, stemTop - height * .06, width * .035, c.grape.light);
-  } else if (flavour === 'lemon') {
-    image.fillEllipse(cx + width * .045, stemTop, width * .11, height * .035, c.topperLeaf, -.4);
-    image.strokeCapsule(cx - width * .02, stemTop + height * .005, cx + width * .09, stemTop - height * .01, width * .009, c.topperLeafDark);
   } else if (flavour === 'orange') {
     image.fillEllipse(cx - width * .055, stemTop, width * .075, height * .035, c.topperLeaf, -.6);
     image.fillEllipse(cx + width * .055, stemTop + height * .005, width * .075, height * .035, c.topperLeaf, .55);
   } else {
-    image.fillEllipse(cx + width * .075, stemTop - height * .015, width * .11, height * .045, c.topperLeaf, -.35);
+    image.fillEllipse(cx + width * .075, stemTop - height * .015, width * .115, height * .05, c.topperLeafDark, -.35);
+    image.fillEllipse(cx + width * .076, stemTop - height * .017, width * .105, height * .04, c.topperLeaf, -.35);
+    image.fillEllipse(cx + width * .065, stemTop - height * .03, width * .06, height * .012, '#FFFFFF66', -.35);
     image.strokeCapsule(cx + width * .015, stemTop - height * .015, cx + width * .13, stemTop - height * .02, width * .01, c.topperLeafDark);
   }
 }
@@ -177,7 +164,7 @@ function drawLogo(image, centreX, base, c) {
 }
 
 function favicon(c) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="j" x2="0" y2="1"><stop stop-color="${c.cherry.light}"/><stop offset=".48" stop-color="${c.cherry.base}"/><stop offset="1" stop-color="${c.cherry.dark}"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop stop-color="${c.sky}"/><stop offset="1" stop-color="${c.skyLow}"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#b)"/><path d="M31 21c1-7 7-10 12-9-1 6-5 10-12 10" fill="${c.topperLeaf}"/><path d="M30 25c0-8 4-11 7-14" fill="none" stroke="${c.topperStem}" stroke-width="3" stroke-linecap="round"/><rect x="11" y="20" width="42" height="34" rx="13" fill="${c.cherry.outline}"/><rect x="13" y="18" width="38" height="34" rx="12" fill="url(#j)"/><ellipse cx="26" cy="24" rx="9" ry="3" fill="#ffffff99"/><ellipse cx="25" cy="35" rx="2.4" ry="3.3" fill="${c.white}"/><ellipse cx="39" cy="35" rx="2.4" ry="3.3" fill="${c.white}"/><circle cx="25.7" cy="36" r="1.3" fill="${c.ink}"/><circle cx="39.3" cy="36" r="1.3" fill="${c.ink}"/><path d="M28 42q4 5 8 0" fill="none" stroke="${c.mouth}" stroke-width="2.3" stroke-linecap="round"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="j" x2="0" y2="1"><stop stop-color="${c.cherry.base}"/><stop offset=".48" stop-color="${c.cherry.base}"/><stop offset="1" stop-color="${c.cherry.light}"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop stop-color="${c.sky}"/><stop offset="1" stop-color="${c.skyLow}"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#b)"/><path d="M31 21c1-7 7-10 12-9-1 6-5 10-12 10" fill="${c.topperLeaf}"/><path d="M30 25c0-8 4-11 7-14" fill="none" stroke="${c.topperStem}" stroke-width="3" stroke-linecap="round"/><rect x="11" y="20" width="42" height="34" rx="13" fill="${c.cherry.outline}"/><rect x="13" y="18" width="38" height="34" rx="12" fill="url(#j)"/><ellipse cx="26" cy="24" rx="9" ry="3" fill="#ffffff99"/><ellipse cx="25" cy="35" rx="3" ry="4" fill="${c.ink}"/><ellipse cx="39" cy="35" rx="3" ry="4" fill="${c.ink}"/><circle cx="24.2" cy="33.5" r="1.3" fill="${c.white}"/><circle cx="38.2" cy="33.5" r="1.3" fill="${c.white}"/><path d="M27.5 41h9q0 6-4.5 6t-4.5-6z" fill="${c.mouth}" stroke="${c.ink}" stroke-width="1" stroke-linejoin="round"/></svg>`;
 }
 
 async function writePNG(path, bytes) { await writeFile(path, bytes); }

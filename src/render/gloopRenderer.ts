@@ -1,4 +1,5 @@
 // SG §4, §5.1–5.3, §7.2: cached glossy jelly bodies with live faces and toppers.
+import { ART_DENSITY } from './density';
 import { FLAVOUR_KEYS, PALETTE } from './palette';
 import { mix, withAlpha } from './colour';
 import { burstFrame, type BurstGloop } from './fx/burstGloops';
@@ -11,7 +12,7 @@ import { getEquippedSkin } from './themes';
 
 const bodySprites = new Map<string, HTMLCanvasElement>();
 let colourBlindPatterns = false;
-export function setColourBlindPatterns(enabled: boolean): void { if (colourBlindPatterns !== enabled) { colourBlindPatterns = enabled; bodySprites.clear(); } }
+export function setColourBlindPatterns(enabled: boolean): void { if (colourBlindPatterns !== enabled) { colourBlindPatterns = enabled; while (bodySprites.size) dropOldestBody(); } }
 
 const FACE_REACH = 0.3;
 const placed: Offset = { x: 0, y: 0 }; const beside: Offset = { x: 0, y: 0 }; const below: Offset = { x: 0, y: 0 };
@@ -45,7 +46,15 @@ function drawCrown(context: CanvasRenderingContext2D, gloop: Gloop, cell: number
 /** The topper alone, for a board that draws every topper above every body. */
 export function drawGloopTopper(context: CanvasRenderingContext2D, gloop: Gloop, cell: number, ox: number, oy: number, elapsed: number, body?: SoftBody, taken?: (cell: number) => boolean): void { context.save(); context.translate(ox, oy); drawCrown(context, gloop, cell, elapsed, body?.awake ? body : undefined, taken); context.restore(); }
 
-const SPRITE_DPR = 2;
+const SPRITE_DPR = ART_DENSITY;
+/** spec-note: The body cache is bounded by pixels, not only by count. Bodies at 3x hold 2.25 times the pixels, and iOS stops giving a page canvases when it holds too many. 14 M px is 56 MB, several full boards. */
+export const MAX_BODY_SPRITE_PIXELS = 14_000_000; let bodySpritePixels = 0;
+export function bodySpriteStats(): { count: number; pixels: number } { return { count: bodySprites.size, pixels: bodySpritePixels }; }
+function dropOldestBody(): void {
+  const oldest = bodySprites.entries().next().value; if (!oldest) return; const [key, sprite] = oldest; bodySprites.delete(key); bodySpritePixels -= sprite.width * sprite.height;
+  // An empty canvas gives its memory back at once instead of at the next garbage collection.
+  sprite.width = 0; sprite.height = 0;
+}
 function bodySprite(gloop: Gloop, shape: JellyShape, cell: number, muted: boolean, layer: 'body' | 'shadow'): HTMLCanvasElement {
   const key = `${layer}|${gloop.flavour}|${cell}|${colourBlindPatterns ? 1 : 0}|${muted ? 1 : 0}|${gloop.cells.join(',')}`;
   const known = bodySprites.get(key); if (known) { bodySprites.delete(key); bodySprites.set(key, known); return known; }
@@ -53,7 +62,7 @@ function bodySprite(gloop: Gloop, shape: JellyShape, cell: number, muted: boolea
   const ctx = sprite.getContext('2d'); if (!ctx) return sprite; ctx.scale(SPRITE_DPR, SPRITE_DPR); ctx.translate(padding - shape.left * cell, padding - shape.top * cell);
   paintJellyShadow(ctx, shape, gloop.flavour, cell, muted);
   if (layer === 'body') paintJelly(ctx, shape, gloop.cells, gloop.flavour, cell, muted, undefined, colourBlindPatterns ? patternFor(ctx, gloop, cell, muted) : undefined);
-  if (bodySprites.size >= 160) bodySprites.delete(bodySprites.keys().next().value!); bodySprites.set(key, sprite); return sprite;
+  const pixels = sprite.width * sprite.height; while (bodySprites.size > 0 && (bodySprites.size >= 160 || bodySpritePixels + pixels > MAX_BODY_SPRITE_PIXELS)) dropOldestBody(); bodySpritePixels += pixels; bodySprites.set(key, sprite); return sprite;
 }
 function patternFor(ctx: CanvasRenderingContext2D, gloop: Gloop, cell: number, muted: boolean): (path: Path2D) => void { const rows = gloop.cells.map((i) => Math.floor(i / 8)); const cols = gloop.cells.map((i) => i % 8); return (path) => drawColourPattern(ctx, gloop, cell, Math.min(...rows), Math.min(...cols), path, mix(jellyInks(gloop.flavour, muted).dark, PALETTE.face.ink, 0.25)); }
 

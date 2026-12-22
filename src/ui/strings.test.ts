@@ -11,7 +11,7 @@ describe('player-facing strings', () => {
   });
   it('keeps weekly goal copy in the UI string table with the design wording', () => {
     expect(['lines', 'pops', 'score', 'combo6', 'bigpops', 'dailies', 'allclear', 'multi'].map((id) => S.weeklyTitle[id])).toEqual([
-      'This week: Clear 150 lines', 'This week: Pop 300 popped cells', 'This week: Score 60,000 points in total',
+      'This week: Clear 150 lines', 'This week: Pop 300 gloop cells', 'This week: Score 60,000 points in total',
       'This week: Reach combo 6 in 5 different runs', 'This week: Make 10 Big Pops (8+ cells)',
       'This week: Finish 4 daily challenges', 'This week: Empty the board 2 times',
       'This week: Clear 2+ lines with one piece 25 times',

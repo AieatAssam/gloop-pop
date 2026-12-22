@@ -1,4 +1,6 @@
 // SG §11.4–11.6, §15 and §20.4: score, combo pips, rescue charge and Adventure moves.
+import { fontsReady, onFontsChanged } from './fonts';
+import { ART_DENSITY } from './density';
 import type { GameState } from '../core/types';
 import { landscapeScale, type Layout } from './layout';
 import { PALETTE } from './palette';
@@ -83,7 +85,7 @@ interface GlyphSprite { canvas: HTMLCanvasElement; width: number; height: number
 const glyphSpriteCache = new Map<string, GlyphSprite | null>();
 const GLYPH_SPRITE_LIMIT = 256;
 // Digits measured or drawn before the web font arrived would keep the fallback font.
-if (typeof document !== 'undefined') document.fonts?.addEventListener('loadingdone', () => { advanceCache.clear(); glyphWidthCache.clear(); glyphSpriteCache.clear(); });
+onFontsChanged(() => { advanceCache.clear(); glyphWidthCache.clear(); glyphSpriteCache.clear(); });
 
 function glyphWidth(ctx: CanvasRenderingContext2D, glyph: string): number {
   const key = `${ctx.font}|${glyph}`; let width = glyphWidthCache.get(key);
@@ -95,17 +97,17 @@ function glyphWidth(ctx: CanvasRenderingContext2D, glyph: string): number {
 function glyphSprite(ctx: CanvasRenderingContext2D, glyph: string, mode: 'fill' | 'stroke'): GlyphSprite | null {
   const paint = mode === 'fill' ? ctx.fillStyle : ctx.strokeStyle;
   // The sprite places the baseline for alphabetic text only; other baselines fall back to fillText.
-  if (typeof paint !== 'string' || typeof document === 'undefined' || ctx.textBaseline !== 'alphabetic') return null;
+  if (typeof paint !== 'string' || typeof document === 'undefined' || !fontsReady() || ctx.textBaseline !== 'alphabetic') return null;
   const size = /(\d+(?:\.\d+)?)px/.exec(ctx.font); if (!size) return null;
   const key = `${ctx.font}|${mode}|${paint}|${mode === 'stroke' ? `${ctx.lineWidth}|${ctx.lineJoin}` : ''}|${glyph}`;
   const cached = glyphSpriteCache.get(key); if (cached !== undefined) return cached;
   const fontSize = Number(size[1]); const stroke = mode === 'stroke' ? ctx.lineWidth : 0;
   const pad = Math.ceil(fontSize * 0.15 + stroke); const width = Math.ceil(glyphWidth(ctx, glyph) + pad * 2); const height = Math.ceil(fontSize * 1.4 + pad * 2); const baseline = pad + fontSize * 1.05;
-  const canvas = document.createElement('canvas'); canvas.width = width * 2; canvas.height = height * 2;
+  const canvas = document.createElement('canvas'); canvas.width = Math.ceil(width * ART_DENSITY); canvas.height = Math.ceil(height * ART_DENSITY);
   const sprite = canvas.getContext('2d');
   let result: GlyphSprite | null = null;
   if (sprite) {
-    sprite.scale(2, 2); sprite.font = ctx.font; sprite.textAlign = 'center'; sprite.textBaseline = 'alphabetic';
+    sprite.scale(ART_DENSITY, ART_DENSITY); sprite.font = ctx.font; sprite.textAlign = 'center'; sprite.textBaseline = 'alphabetic';
     if (mode === 'fill') { sprite.fillStyle = paint; sprite.fillText(glyph, width / 2, baseline); }
     else { sprite.strokeStyle = paint; sprite.lineWidth = ctx.lineWidth; sprite.lineJoin = ctx.lineJoin; sprite.strokeText(glyph, width / 2, baseline); }
     result = { canvas, width, height, baseline };

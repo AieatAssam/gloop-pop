@@ -30,6 +30,7 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 ├─ tools/
 │   ├─ gen-palette.mjs        # palette.json -> src/render/palette.ts
 │   ├─ raster.mjs             # tiny pure-JS rasteriser + PNG encoder (zlib) for icons/OG
+│   ├─ jelly.mjs              # the game's jelly body and face for generated pictures
 │   ├─ gen-icons.mjs          # writes public/*.png
 │   ├─ build-audio.mjs        # assets-src/audio -> hashed sprites and src/audio/manifest.ts (SG §13.11)
 │   ├─ check-size.mjs         # fails if dist JS gz > 150 KB
@@ -100,6 +101,8 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │   │   ├─ colour.ts          # withAlpha, mix (only helpers allowed)
 │   │   ├─ easing.ts          # SG §9.0
 │   │   ├─ canvas.ts          # DPR setup, resize, adaptive DPR
+│   │   ├─ fonts.ts           # when the web fonts are usable for cached text
+│   │   ├─ density.ts         # device pixel limits and cached-artwork density
 │   │   ├─ canvas.test.ts     # DPR budget and adaptive-DPR detectors (pure)
 │   │   ├─ layout.ts          # SG §15 (pure, tested)
 │   │   ├─ loop.ts            # rAF loop; reused R/W/B clock frame (§9.13.a)
@@ -158,6 +161,7 @@ Version 1.0, 25 Oct 2026. Read `docs/design.md` first (the rules), then `docs/ar
 │       ├─ share.ts           # navigator.share / clipboard / download
 │       ├─ haptics.ts         # SG §16; navigator.vibrate, or Core Haptics in the iOS app
 │       ├─ native.ts          # Capacitor bridge: runtime checks, share/link/haptics plugins, Android back
+│       ├─ viewport.ts        # enlarges the page on a portrait iPad
 │       ├─ visibility.ts      # pause + save on hidden
 │       ├─ motion.ts          # prefers-reduced-motion
 │       └─ sw.ts              # service worker registration (prod only)

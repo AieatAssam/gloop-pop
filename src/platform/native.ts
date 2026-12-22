@@ -116,7 +116,7 @@ export function nativeVibrate(pattern: readonly number[]): void {
 interface GloopBackupPlugin { write(options: { json: string }): Promise<void> }
 let backupPlugin: Promise<GloopBackupPlugin> | undefined;
 
-function isIosRuntime(): boolean {
+export function isIosRuntime(): boolean {
   return isNativeRuntime() && (window as NativeWindow).Capacitor?.getPlatform?.() === 'ios';
 }
 

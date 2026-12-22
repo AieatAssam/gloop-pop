@@ -9,8 +9,8 @@ import { BLEED, TEXEL, createJellyTexture } from './jellyTexture';
 import type { Offset, SoftBody } from './fx/softBody';
 
 const INSET = 0.045; const CONVEX = 0.31; const CONCAVE = 0.15; const EDGE_STEP = 0.14; const CORNER_STEPS = 6;
-/** Transparent margin round a cached body, in cells. */
-export const JELLY_PADDING = 0.4;
+/** Transparent margin round a cached body, in cells. The glow's blur is half a cell and fades out past that, so a smaller margin cut it off in a straight line. */
+export const JELLY_PADDING = 0.7;
 
 type Point = readonly [number, number];
 interface Bubble { x: number; y: number; r: number }

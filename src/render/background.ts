@@ -1,4 +1,6 @@
 // SG §7.1, §7.3, §14: layered, palette-driven theme backgrounds.
+import { pixelRatio } from '../platform/viewport';
+import { ART_DENSITY } from './density';
 import { PALETTE, type ThemeKey, type ThemeColours } from './palette';
 import { mix, withAlpha } from './colour';
 import { createCosmeticRng } from './cosmeticRng';
@@ -9,7 +11,7 @@ import { allowFlashStart } from './fx/flashLimiter';
 
 interface FloatLight { x: number; y: number; radius: number; speed: number; phase: number; colourIndex: number }
 interface Sprinkle { x: number; y: number; phase: number; turn: number; size: number; colour: string }
-const BOKEH_COUNT = 18; const SPRINKLE_COUNT = 8; const MOON_DPR = 2;
+const BOKEH_COUNT = 18; const SPRINKLE_COUNT = 8; const MOON_DPR = ART_DENSITY;
 
 export interface Background {
   setTheme(theme: ThemeKey, elapsedMs: number): void;
@@ -54,7 +56,7 @@ export function createBackground(themeId: ThemeKey = 'midnight'): Background {
       selectedId = theme; selected = PALETTE.theme[theme]; themeChangedAt = elapsedMs; rebuildSprites(); cacheWidth = 0;
     },
     resize(width, height, layout) {
-      const scale = Math.min(2, Math.max(1, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
+      const scale = Math.min(ART_DENSITY, Math.max(1, pixelRatio()));
       // Painting takes tens of milliseconds, so a new run on the same screen keeps the scene.
       if (cacheContext && cacheWidth === Math.ceil(width) && cacheHeight === Math.ceil(height) && cache.width === Math.ceil(cacheWidth * scale) && sameRect(cachedBoard, layout.board)) return;
       cacheWidth = Math.max(1, Math.ceil(width)); cacheHeight = Math.max(1, Math.ceil(height));

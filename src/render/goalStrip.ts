@@ -1,4 +1,6 @@
 // SG §20.4 and §20.7–20.9: Adventure goal chips and Classic target and mini progress.
+import { fontsReady, onFontsChanged } from './fonts';
+import { ART_DENSITY } from './density';
 import type { GameState } from '../core/types';
 import { landscapeScale, type Layout, type Rect } from './layout';
 import { PALETTE } from './palette';
@@ -9,9 +11,9 @@ import { drawCube } from './cubes';
 
 const textSprites = new Map<string, HTMLCanvasElement>();
 // SG §10: labels drawn before Nunito arrives are redrawn once it has loaded.
-if (typeof document !== 'undefined') document.fonts?.addEventListener('loadingdone', () => textSprites.clear());
+onFontsChanged(() => textSprites.clear());
 /** Label sprites are drawn at the capped device scale so they stay sharp on Retina screens. */
-const SPRITE_SCALE = 2;
+const SPRITE_SCALE = ART_DENSITY;
 export function drawGoalStrip(ctx: CanvasRenderingContext2D, layout: Layout, state: GameState, shownScore: number, elapsed: number, crossing?: { target: number; coins: number; at: number; worldAt: number; hold: boolean }, miniDoneAt = -1, miniDoneWorldAt = -1, worldNow = elapsed, reducedMotion = false): void {
   if (state.adventure) { drawAdventureGoals(ctx, layout, state, elapsed); return; }
   if (!state.goals) return;
@@ -98,7 +100,7 @@ function textSprite(ctx: CanvasRenderingContext2D, text: string, font: string): 
   sprite.width = Math.max(1, Math.ceil((measure.width + 4) * SPRITE_SCALE)); sprite.height = Math.max(1, Math.ceil((measure.actualBoundingBoxAscent + measure.actualBoundingBoxDescent + 4) * SPRITE_SCALE));
   const label = sprite.getContext('2d'); if (!label) return undefined;
   label.scale(SPRITE_SCALE, SPRITE_SCALE); label.font = font; label.fillStyle = PALETTE.ui.textPrimary; label.textAlign = 'center'; label.textBaseline = 'middle'; label.fillText(text, sprite.width / SPRITE_SCALE / 2, sprite.height / SPRITE_SCALE / 2);
-  textSprites.set(key, sprite); return sprite;
+  if (fontsReady()) textSprites.set(key, sprite); return sprite;
 }
 // spec-note: Both ladder searches stop at 10 000 steps, so a non-finite target can never spin the render loop.
 function ladderIndex(target: number): number { let i = 0; while (i < 10_000 && ladderValue(i) < target) i += 1; return i; }

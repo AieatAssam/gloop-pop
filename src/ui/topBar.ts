@@ -8,9 +8,11 @@ export function setSpeakerState(button: HTMLButtonElement, audible: boolean): vo
 export function createTopBar(onMenu: () => void, onPause: () => void, onMute: () => void = () => undefined, onDaily: () => void = () => undefined, onSkip: () => void = () => undefined): TopBar {
   const root = document.createElement('div'); root.className = 'gloop-topbar';
   const menu = button(iconMarkup('menu'), S.home, onMenu); menu.classList.add('gloop-icon-button');
-  const pause = button(iconMarkup('pause'), S.pause, onPause); pause.classList.add('gloop-icon-button');
+  const pause = button(iconMarkup('pause'), S.pauseButton, onPause); pause.classList.add('gloop-icon-button');
   const mute = button(iconMarkup('sound'), S.mute, onMute); mute.classList.add('gloop-icon-button');
   const dailyPill = button(S.dailyLabel, S.dailyLabel, onDaily); dailyPill.classList.remove('gloop-icon-button'); dailyPill.classList.add('daily-topbar-pill');
+  // The pill's words change (daily, streak, level), so a screen reader reads those and not a fixed label.
+  dailyPill.removeAttribute('aria-label');
   const tutorialSkip = button(S.tutorialSkip, S.tutorialSkip, onSkip); tutorialSkip.className = 'button button--secondary tutorial-topbar-skip';
   const actions = document.createElement('div'); actions.className = 'gloop-topbar-actions'; actions.append(mute, pause);
   root.append(menu, dailyPill, tutorialSkip, actions);

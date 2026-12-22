@@ -17,10 +17,10 @@
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
                             <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="Splash" translatesAutoresizingMaskIntoConstraints="NO" id="gLp-im-001">
-                                <rect key="frame" x="97.5" y="243.5" width="180" height="180"/>
+                                <rect key="frame" x="67.5" y="213.5" width="240" height="240"/>
                                 <constraints>
-                                    <constraint firstAttribute="width" constant="180" id="gLp-cn-001"/>
-                                    <constraint firstAttribute="height" constant="180" id="gLp-cn-002"/>
+                                    <constraint firstAttribute="width" constant="240" id="gLp-cn-001"/>
+                                    <constraint firstAttribute="height" constant="240" id="gLp-cn-002"/>
                                 </constraints>
                             </imageView>
                         </subviews>
@@ -37,6 +37,6 @@
         </scene>
     </scenes>
     <resources>
-        <image name="Splash" width="180" height="180"/>
+        <image name="Splash" width="240" height="240"/>
     </resources>
 </document>

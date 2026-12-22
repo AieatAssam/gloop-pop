@@ -1,4 +1,5 @@
 // SG §11.7, §10 and §20.6: home cards and lettered candy logo, with design §16.4 labels.
+import { createArtCanvas } from '../../render/density';
 import type { ModeId } from '../../core/types';
 import type { SaveV2 } from '../../meta/saveSchema';
 import { createMiniGloop } from '../../render/miniGloop';
@@ -57,8 +58,8 @@ function createLogo(): HTMLElement {
   return logo;
 }
 function modeCard(title: string, description: string, flavour: Flavour, locked: boolean, action: () => void, extra?: string): HTMLElement {
-  const card = document.createElement('button'); card.type = 'button'; card.className = `mode-card${locked ? ' is-locked' : ''}`; card.disabled = locked; const art = document.createElement('canvas'); art.width = 112; art.height = 112;
-  const ctx = art.getContext('2d'); if (ctx) { const mini = createMiniGloop(flavour, title === S.zen ? 'sleep' : 'idle', title === S.expert); ctx.globalAlpha = locked ? 0.4 : 1; ctx.drawImage(mini, 0, 0); } card.append(art);
+  const card = document.createElement('button'); card.type = 'button'; card.className = `mode-card${locked ? ' is-locked' : ''}`; card.disabled = locked; const art = createArtCanvas(56, 56);
+  const ctx = art.getContext('2d'); if (ctx) { const mini = createMiniGloop(flavour, title === S.zen ? 'sleep' : 'idle', title === S.expert); ctx.globalAlpha = locked ? 0.4 : 1; ctx.drawImage(mini, 0, 0, 56, 56); } card.append(art);
   const text = document.createElement('span'); text.className = 'mode-card-copy'; const heading = document.createElement('strong'); heading.textContent = title; const body = document.createElement('small'); body.textContent = description; text.append(heading, body); if (extra) { const note = document.createElement('small'); note.className = 'mode-card-note'; note.textContent = extra; text.append(note); } card.append(text); if (locked) { const lock = document.createElement('span'); lock.className = 'mode-lock'; lock.innerHTML = iconMarkup('lock'); card.append(lock); } card.addEventListener('click', action); return card;
 }
 function chip(label: string): HTMLElement { return el('span', 'home-chip', label); }

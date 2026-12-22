@@ -1,4 +1,5 @@
 // SG §7.2, §8.4, §5.3, §9.13.c–g: mould tray, spring-held piece and pop anticipation.
+import { ART_DENSITY } from './density';
 import { components, largestSquare } from '../core/gloops';
 import { PIECES } from '../core/pieces';
 import { canPlace, previewPlacement } from '../core/game';
@@ -220,7 +221,7 @@ export function createBoardView(): BoardView {
 const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
 const TRAVEL_MS = 60;
 /** The board layer is drawn at twice the size, with room for its shadow, in cells. */
-const BOARD_DPR = 2; const BOARD_MARGIN = 0.8;
+const BOARD_DPR = ART_DENSITY; const BOARD_MARGIN = 0.8;
 
 // SG §11.3: desktop HUD and tray each sit on an opaque panel backing.
 function drawDesktopPanelBacking(ctx: CanvasRenderingContext2D, layout: Layout): void {

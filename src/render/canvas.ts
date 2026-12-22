@@ -1,4 +1,7 @@
 // Arch §6: one viewport canvas, capped DPR, with a one-way adaptive quality drop.
+import { DISPLAY_LIMITS, MAX_CANVAS_PIXELS, type DisplayLimits } from './density';
+import { pixelRatio } from '../platform/viewport';
+
 export interface CanvasSurface {
   canvas: HTMLCanvasElement;
   context: CanvasRenderingContext2D;
@@ -9,13 +12,10 @@ export interface CanvasSurface {
   reportFrame(frameMs: number): boolean;
 }
 
-/** spec-note: Backing-store budget in device pixels. Above it the DPR drops below the cap of 2. A 600x960 dp tablet at DPR 2 (2.3 M px) ran at 36 fps on the Android 8 device, and 1.3 M px ran at 58 fps. Phones at 360x760 dp stay at DPR 2 (1.1 M px). */
-export const MAX_CANVAS_PIXELS = 1_300_000;
-
-/** The DPR used for a canvas of this CSS size: capped at 2 and at the pixel budget, never below 1. */
-export function canvasDpr(capDpr: number, width: number, height: number): number {
+/** The DPR used for a canvas of this CSS size: capped at the device limit and at the pixel budget, never below 1. */
+export function canvasDpr(capDpr: number, width: number, height: number, maxPixels = MAX_CANVAS_PIXELS): number {
   const area = Math.max(1, width * height);
-  return Math.max(1, Math.min(capDpr, Math.sqrt(MAX_CANVAS_PIXELS / area)));
+  return Math.max(1, Math.min(capDpr, Math.sqrt(maxPixels / area)));
 }
 
 /** spec-note: A frame is slow above this rAF interval. A 60 Hz display runs at 16.7 ms, so 25 ms is about 40 fps. */
@@ -73,20 +73,23 @@ export function createFastFrameDetector(requiredMs: number): { report(frameMs: n
   };
 }
 
-export function createCanvasSurface(canvas: HTMLCanvasElement): CanvasSurface {
+export function createCanvasSurface(canvas: HTMLCanvasElement, limits: DisplayLimits = DISPLAY_LIMITS): CanvasSurface {
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('Canvas2D is not available.');
   let width = 0;
   let height = 0;
-  let dprCap = Math.min(window.devicePixelRatio || 1, 2);
+  let dprCap = Math.min(pixelRatio(), limits.maxDpr);
   let dpr = dprCap;
-  const dprMax = dprCap;
+  let dprMax = dprCap;
   let recoveries = 0;
+  let frameMean = 0;
+  let meanBeforeDrop = 0;
+  let dropsHelp = true;
   const slow = createSlowFrameDetector();
   let fast = createFastFrameDetector(RECOVER_MS);
 
   const applySize = (): void => {
-    dpr = canvasDpr(dprCap, width, height);
+    dpr = canvasDpr(dprCap, width, height, limits.maxPixels);
     canvas.width = Math.max(1, Math.round(width * dpr));
     canvas.height = Math.max(1, Math.round(height * dpr));
     canvas.style.width = `${width}px`;
@@ -105,21 +108,28 @@ export function createCanvasSurface(canvas: HTMLCanvasElement): CanvasSurface {
       if (nextW === width && nextH === height) return false;
       width = nextW;
       height = nextH;
+      // Turning an iPad changes how much the page is enlarged, and with it the sharpest useful size.
+      const sharpest = Math.min(pixelRatio(), limits.maxDpr); dprCap = dprCap === dprMax ? sharpest : Math.min(dprCap, sharpest); dprMax = sharpest;
       applySize();
       return true;
     },
     reportFrame(frameMs) {
+      frameMean += (Math.min(frameMs, 100) - frameMean) * 0.05;
       if (dprCap < dprMax && recoveries < MAX_RECOVERIES) {
         if (fast.report(frameMs)) {
           recoveries += 1;
-          dprCap = dprCap < 1.5 ? 1.5 : dprMax;
+          dprCap = dprCap < 1.5 ? 1.5 : dprCap < 2 ? Math.min(2, dprMax) : dprMax;
+          meanBeforeDrop = 0;
           fast = createFastFrameDetector(RECOVER_MS * (recoveries + 1));
           applySize();
           return true;
         }
       }
-      if (!slow.report(frameMs) || dprCap <= 1.25) return false;
-      dprCap = dprCap > 1.5 ? 1.5 : 1.25;
+      if (!slow.report(frameMs) || dprCap <= 1.25 || !dropsHelp) return false;
+      // spec-note: iOS holds web pages at 30 fps in Low Power Mode. Fewer pixels cannot help there, so when the first drop leaves the frame time where it was, the full sharpness comes back and stays.
+      if (limits.systemMayCapFrames && meanBeforeDrop > 0 && meanBeforeDrop < 36 && frameMean > meanBeforeDrop * 0.95) { dropsHelp = false; dprCap = dprMax; applySize(); return true; }
+      meanBeforeDrop = frameMean;
+      dprCap = dprCap > 2 ? 2 : dprCap > 1.5 ? 1.5 : 1.25;
       fast = createFastFrameDetector(RECOVER_MS * (recoveries + 1));
       applySize();
       return true;

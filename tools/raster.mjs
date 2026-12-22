@@ -16,7 +16,8 @@ export function createRaster(width, height) {
         return (px - cx) ** 2 + (py - cy) ** 2 <= radius ** 2;
       }, x, y, x + w, y + h);
     },
-    fillGradientRoundRect(x, y, w, h, radius, stops) {
+    fillGradientRoundRect(x, y, w, h, radius, colours) {
+      const stops = colours.map(([at, colour]) => [at, parseColor(colour)]);
       paint(raster, (px, py) => {
         const t = Math.max(0, Math.min(1, (py - y) / h)); let index = 0;
         while (index < stops.length - 2 && t > stops[index + 1][0]) index += 1;
@@ -27,6 +28,9 @@ export function createRaster(width, height) {
         return (px - cx) ** 2 + (py - cy) ** 2 <= radius ** 2;
       }, x, y, x + w, y + h);
     },
+    /** Calls shade(x, y) for every sample of the box; it returns [red, green, blue, alpha], each 0 to 1. */
+    fillShaded(x, y, w, h, shade) { paint(raster, shade, () => true, x, y, x + w, y + h); },
+    fillWhere(x, y, w, h, color, contains) { paint(raster, color, contains, x, y, x + w, y + h); },
     fillCircle(x, y, radius, color) { paint(raster, color, (px, py) => (px - x) ** 2 + (py - y) ** 2 <= radius ** 2, x - radius, y - radius, x + radius, y + radius); },
     fillEllipse(x, y, rx, ry, color, rotation = 0) {
       const bounds = Math.max(rx, ry);
@@ -52,7 +56,8 @@ export function createRaster(width, height) {
         for (let px = px0; px < px1 && py >= 0 && py < pixelHeight; px += 1) blend(data, (py * pixelWidth + px) * 4, color);
       }
     },
-    radialGradient(cx, cy, radius, stops) {
+    radialGradient(cx, cy, radius, colours) {
+      const stops = colours.map(([at, colour]) => [at, parseColor(colour)]);
       paint(raster, (px, py) => {
         const t = Math.max(0, Math.min(1, Math.hypot(px - cx, py - cy) / radius)); let index = 0;
         while (index < stops.length - 2 && t > stops[index + 1][0]) index += 1;
@@ -67,9 +72,10 @@ export function createRaster(width, height) {
 function paint(raster, color, contains, minX, minY, maxX, maxY) {
   const x0 = Math.max(0, Math.floor(minX * SCALE)); const y0 = Math.max(0, Math.floor(minY * SCALE));
   const x1 = Math.min(raster.pixelWidth, Math.ceil(maxX * SCALE)); const y1 = Math.min(raster.pixelHeight, Math.ceil(maxY * SCALE));
+  const flat = typeof color === 'function' ? null : parseColor(color);
   for (let py = y0; py < y1; py += 1) for (let px = x0; px < x1; px += 1) {
     const logicalX = (px + .5) / SCALE; const logicalY = (py + .5) / SCALE;
-    if (contains(logicalX, logicalY)) blend(raster.data, (py * raster.pixelWidth + px) * 4, parseColor(typeof color === 'function' ? color(logicalX, logicalY) : color));
+    if (contains(logicalX, logicalY)) blend(raster.data, (py * raster.pixelWidth + px) * 4, flat ?? color(logicalX, logicalY));
   }
 }
 
@@ -90,14 +96,14 @@ function encodePNG(width, height, data, pixelWidth, channels = 4) {
   const rows = Buffer.alloc(height * (width * channels + 1));
   for (let y = 0; y < height; y += 1) {
     const rowStart = y * (width * channels + 1); rows[rowStart] = 0;
-    for (let x = 0; x < width; x += 1) for (let channel = 0; channel < channels; channel += 1) {
-      let sum = 0;
-      for (let sy = 0; sy < SCALE; sy += 1) for (let sx = 0; sx < SCALE; sx += 1) sum += data[((y * SCALE + sy) * pixelWidth + x * SCALE + sx) * 4 + channel];
-      rows[rowStart + 1 + x * channels + channel] = Math.round(sum / (SCALE * SCALE) * 255);
+    for (let x = 0; x < width; x += 1) {
+      const mean = [0, 1, 2, 3].map((channel) => { let sum = 0; for (let sy = 0; sy < SCALE; sy += 1) for (let sx = 0; sx < SCALE; sx += 1) sum += data[((y * SCALE + sy) * pixelWidth + x * SCALE + sx) * 4 + channel]; return sum / (SCALE * SCALE); });
+      // The buffer holds colour times alpha; a PNG stores the plain colour, so soft edges on a clear background keep their colour.
+      for (let channel = 0; channel < channels; channel += 1) rows[rowStart + 1 + x * channels + channel] = Math.round(Math.min(1, channel < 3 && mean[3] > 0 ? mean[channel] / mean[3] : mean[channel]) * 255);
     }
   }
   const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header.set([8,channels === 3 ? 2 : 6,0,0,0], 8);
-  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk('IHDR', header), chunk('sRGB', Buffer.from([0])), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 function chunk(type, body) {

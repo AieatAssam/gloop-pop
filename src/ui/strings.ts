@@ -1,5 +1,5 @@
 // Player-facing strings are copied from design §16.4.
-const WEEKLY_TITLES: Readonly<Record<string, string>> = { lines: 'This week: Clear 150 lines', pops: 'This week: Pop 300 popped cells', score: 'This week: Score 60,000 points in total', combo6: 'This week: Reach combo 6 in 5 different runs', bigpops: 'This week: Make 10 Big Pops (8+ cells)', dailies: 'This week: Finish 4 daily challenges', allclear: 'This week: Empty the board 2 times', multi: 'This week: Clear 2+ lines with one piece 25 times' };
+const WEEKLY_TITLES: Readonly<Record<string, string>> = { lines: 'This week: Clear 150 lines', pops: 'This week: Pop 300 gloop cells', score: 'This week: Score 60,000 points in total', combo6: 'This week: Reach combo 6 in 5 different runs', bigpops: 'This week: Make 10 Big Pops (8+ cells)', dailies: 'This week: Finish 4 daily challenges', allclear: 'This week: Empty the board 2 times', multi: 'This week: Clear 2+ lines with one piece 25 times' };
 const numberFormat = new Intl.NumberFormat('en-US');
 export const formatNumber = (value: number): string => numberFormat.format(value);
 const number = formatNumber;
@@ -87,7 +87,7 @@ export const S = {
   dailyRunDone: (day: number): string => `Daily #${number(day)} done`, allTraysPlaced: 'All 30 trays placed!',
   nearFallback: (pop: number, lines: number): string => pop > 0 ? `Biggest pop this run: ${cellCount(pop)}.` : `You cleared ${number(lines)} lines.`,
   targetShort: (distance: number, target: number): string => `${number(distance)} points short of the ${number(target)} target.`,
-  pause: 'Paused', resume: 'Resume', restart: 'Restart', home: 'Home', settings: 'Settings',
+  pause: 'Paused', pauseButton: 'Pause', resume: 'Resume', restart: 'Restart', home: 'Home', settings: 'Settings',
   // design §16.4 Credits: adult check before links leave the Android app.
   adultCheckTitle: 'Ask a grown-up', adultCheckQuestion: (a: number, b: number): string => `To open this link, what is ${number(a)} × ${number(b)}?`, adultCheckAnswer: 'Answer', adultCheckOpen: 'Open link', adultCheckWrong: 'Not quite. Try this one.',
   rescueUse: 'Use rescue', rescueDecline: 'No thanks', startOver: 'Start over', cancel: 'Cancel',
@@ -115,7 +115,7 @@ export const S = {
   weekdayInitials: ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as readonly string[],
   controlsHint: 'Drag pieces, or press 1 2 3, arrows and Space',
   runFinished: 'Run finished', giveUp: 'Give up', endRun: 'End run', levelUp: (level: number): string => `Level ${number(level)}! +50 coins`, unlocked: (item: string): string => `Unlocked: ${item}`,
-  rewardRow: (xp: number, coins: number): string => `+${number(xp)} XP · +${number(coins)} coins`, lock: '🔒',
+  rewardRow: (xp: number, coins: number): string => `+${number(xp)} XP · +${number(coins)} coins`,
   nextTarget: (target: number): string => `Next target ${number(target)}`,
   targetCrossed: (target: number, coins: number): string => `${number(target)} ✓ +${number(coins)} coins`,
   miniShort: (id: string, progress: number, flavour?: number): string => {
@@ -204,8 +204,8 @@ export const ACHIEVEMENT_COPY = Object.fromEntries([
   ['lines100', 'Line Worker', 'Clear 100 lines in total.', 'lines'],
   ['lines1000', 'Line Boss', 'Clear 1,000 lines in total.', 'lines'],
   ['lines5000', 'Line Legend', 'Clear 5,000 lines in total.', 'lines'],
-  ['pops500', 'Popper', 'Pop 500 popped cells in total.', 'popped cells'],
-  ['pops5000', 'Pop Star', 'Pop 5,000 popped cells in total.', 'popped cells'],
+  ['pops500', 'Popper', 'Pop 500 gloop cells in total.', 'gloop cells'],
+  ['pops5000', 'Pop Star', 'Pop 5,000 gloop cells in total.', 'gloop cells'],
   ['runs10', 'Regular', 'Finish 10 runs.', 'runs'],
   ['runs100', 'Hundred Runs', 'Finish 100 runs.', 'runs'],
   ['daily1', 'Daily Player', 'Finish a daily challenge.', 'daily challenges'],

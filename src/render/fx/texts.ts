@@ -1,8 +1,10 @@
 // SG §9.7: cached canvas text sprites for the short-lived score labels.
+import { fontsReady, onFontsChanged } from '../fonts';
+import { ART_DENSITY } from '../density';
 import { PALETTE } from '../palette';
 export interface TextSprite { canvas: HTMLCanvasElement; x: number; y: number; at: number; duration: number; rise: number; wobble: boolean; fit: number; fadeAt: number }
 /** Pixels per design unit, so the words stay sharp on a phone screen. */
-const TEXT_DPR = 2;
+const TEXT_DPR = ART_DENSITY;
 const FADE_MS = 120;
 export function chooseStackLabel(eventLabel: string, firstTimeLabel: string): string { return firstTimeLabel || eventLabel; }
 export function labelFit(spriteWidth: number, cell: number, fontScale: number, maxWidth: number): number { return Math.min(1, maxWidth / Math.max(1, spriteWidth * cell / 68 * fontScale * 1.2)); }
@@ -33,14 +35,14 @@ export function calmSpot(board: readonly number[], x: number, y: number, width: 
 }
 const TEXT_SPRITE_LIMIT = 128;
 export function createTextSprites() {
-  const cache = new Map<string, HTMLCanvasElement>(); const active: TextSprite[] = [];
+  const cache = new Map<string, HTMLCanvasElement>(); const active: TextSprite[] = []; onFontsChanged(() => cache.clear());
   const sprite = (text: string, size: number, colour: string): HTMLCanvasElement => {
     const key = `${text}|${size}|${colour}`; const found = cache.get(key); if (found) return found;
     // spec-note: Score labels carry the points, so the key set never ends during a long run. The cache is cleared at 128 sprites (the same bound as the other sprite caches); active labels keep their own canvas.
     if (cache.size >= TEXT_SPRITE_LIMIT) cache.clear();
     const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d'); if (!ctx) return canvas;
     ctx.font = `800 ${size}px "Baloo 2", sans-serif`; const width = Math.ceil(ctx.measureText(text).width + size * 0.6); const height = Math.ceil(size * 1.7); canvas.width = width * TEXT_DPR; canvas.height = height * TEXT_DPR;
-    const draw = canvas.getContext('2d')!; draw.scale(TEXT_DPR, TEXT_DPR); draw.font = `800 ${size}px "Baloo 2", sans-serif`; draw.textAlign = 'center'; draw.textBaseline = 'middle'; draw.lineJoin = 'round'; draw.lineWidth = size * 0.12; draw.shadowColor = PALETTE.light.shadow; draw.shadowOffsetY = 3 * TEXT_DPR; draw.shadowBlur = 3 * TEXT_DPR; draw.strokeStyle = PALETTE.fx.numberOutline; draw.strokeText(text, width / 2, height / 2); draw.shadowColor = 'transparent'; draw.shadowOffsetY = 0; draw.shadowBlur = 0; draw.fillStyle = colour; draw.fillText(text, width / 2, height / 2); cache.set(key, canvas); if (cache.size > 64) cache.delete(cache.keys().next().value!); return canvas;
+    const draw = canvas.getContext('2d')!; draw.scale(TEXT_DPR, TEXT_DPR); draw.font = `800 ${size}px "Baloo 2", sans-serif`; draw.textAlign = 'center'; draw.textBaseline = 'middle'; draw.lineJoin = 'round'; draw.lineWidth = size * 0.12; draw.shadowColor = PALETTE.light.shadow; draw.shadowOffsetY = 3 * TEXT_DPR; draw.shadowBlur = 3 * TEXT_DPR; draw.strokeStyle = PALETTE.fx.numberOutline; draw.strokeText(text, width / 2, height / 2); draw.shadowColor = 'transparent'; draw.shadowOffsetY = 0; draw.shadowBlur = 0; draw.fillStyle = colour; draw.fillText(text, width / 2, height / 2); if (fontsReady()) cache.set(key, canvas); if (cache.size > 64) cache.delete(cache.keys().next().value!); return canvas;
   };
   return {
     count(): number { return active.length; }, cacheSize(): number { return cache.size; },

@@ -71,17 +71,17 @@ describe('saved runs', () => {
   });
   it('goes back to the paused Classic run after a Zen run ends', async () => {
     await boot((save) => { save.owned.modes.push('zen'); save.inProgress = classicRun(); });
-    click(S.home); click(S.zen); press('1', ' '); click(S.pause); click(S.endRun); crank(600);
+    click(S.home); click(S.zen); press('1', ' '); click(S.pauseButton); click(S.endRun); crank(600);
     expect(saved().inProgress).toBeNull(); expect(saved().parked.classic?.score).toBe(777);
     click(S.home); click(S.play); expect(saved().inProgress).toMatchObject({ mode: 'classic', score: 777 }); expect(saved().parked.classic).toBeUndefined();
   });
   it('gives nothing for a run ended before its first piece', async () => {
-    await boot((save) => { save.owned.modes.push('zen'); }); click(S.home); click(S.zen); click(S.pause); click(S.endRun); crank(600);
+    await boot((save) => { save.owned.modes.push('zen'); }); click(S.home); click(S.zen); click(S.pauseButton); click(S.endRun); crank(600);
     expect(saved().profile).toMatchObject({ xp: 0, coins: 0 }); expect(saved().stats.runs).toEqual({}); expect(saved().ui.runsFinished).toBe(0);
   });
   it.each([[9, 500, 0], [10, 777, 1]])('Restart after %i pieces leaves best %i and %i counted runs', async (placements, best, runs) => {
     const run = classicRun(); await boot((save) => { save.best.classic = 500; save.inProgress = { ...run, stats: { ...run.stats, placements } }; });
-    click(S.pause); click(S.restart); expect(overlay()).toContain(S.restartConfirm); click(S.startOver);
+    click(S.pauseButton); click(S.restart); expect(overlay()).toContain(S.restartConfirm); click(S.startOver);
     expect(saved().stats.runs.classic ?? 0).toBe(runs); expect(saved().best.classic).toBe(best); expect(saved().profile.xp).toBe(runs * 27); expect(saved().inProgress?.score).toBe(0);
   });
   it('writes every move and restores it after a kill without a pagehide', async () => {
@@ -168,7 +168,7 @@ describe('navigation races', () => {
   });
   it('does not place pieces from Home or behind the pause menu', async () => {
     await boot((save) => { save.inProgress = classicRun(); }); click(S.home); press('1', ' '); expect(saved().inProgress?.moves).toBe(9);
-    click(S.play); click(S.pause); (document.activeElement as HTMLElement).blur(); press('1', ' '); expect(saved().inProgress?.moves).toBe(9); expect(overlay()).toContain(S.resume);
+    click(S.play); click(S.pauseButton); (document.activeElement as HTMLElement).blur(); press('1', ' '); expect(saved().inProgress?.moves).toBe(9); expect(overlay()).toContain(S.resume);
   });
   it('drops a held piece when the player leaves the board and comes back', async () => {
     await boot((save) => { save.inProgress = classicRun(); }); send('pointerdown', 5, ...trayPoint()); click(S.home); click(S.play); send('pointerup', 5, ...boardPoint()); expect(saved().inProgress?.moves).toBe(9);
@@ -239,7 +239,7 @@ describe('panels', () => {
     expect(chip.querySelector('svg')).not.toBeNull(); expect(chip.textContent).toBe('30');
   });
   it('opens Settings from the pause menu and comes back to the paused run', async () => {
-    await boot((save) => { save.inProgress = classicRun(); }); click(S.pause); expect(overlay()).toContain(S.settings);
+    await boot((save) => { save.inProgress = classicRun(); }); click(S.pauseButton); expect(overlay()).toContain(S.settings);
     click(S.settings); expect(document.querySelector('.settings-list')).not.toBeNull(); expect(overlay()).not.toContain(S.pause + S.resume);
     history.back(); await vi.waitFor(() => expect(document.querySelector('.settings-list')).toBeNull()); crank(100);
     expect(document.querySelector('.gloop-overlay.is-visible')?.textContent).toContain(S.resume);
@@ -249,7 +249,7 @@ describe('panels', () => {
     const attempt = newAdventureGame(LEVELS[0]!, { bonusMoves: 0, boosters: { shuffle: 0, pop: 0 }, freeShuffle: false }).state;
     await boot((save) => { save.owned.modes.push('adventure'); save.adventure.inProgress = attempt; });
     click(S.home); click(S.adventure); await settle(); click(S.continueLevel(1)); await settle(); document.querySelector<HTMLButtonElement>('.adventure-card-actions button')!.click(); await settle();
-    click(S.pause); expect(overlay()).toContain(S.giveUp); click(S.settings); click(S.back); await vi.waitFor(() => expect(document.querySelector('.settings-list')).toBeNull()); await settle();
+    click(S.pauseButton); expect(overlay()).toContain(S.giveUp); click(S.settings); click(S.back); await vi.waitFor(() => expect(document.querySelector('.settings-list')).toBeNull()); await settle();
     expect(document.querySelector('.gloop-overlay.is-visible')?.textContent).toContain(S.giveUp); expect(saved().adventure.inProgress?.moves).toBe(0);
     click(S.resume); press('1', ' '); expect(saved().adventure.inProgress?.moves).toBe(1);
   });
@@ -282,7 +282,7 @@ describe('progress is never lost or misreported', () => {
   it.each(['classic', 'zen'] as const)('banks the paused Classic run before replaying the tutorial from %s', async (open) => {
     const run = played(200, { score: 32_000 }); const zen = { ...newGame('zen', 'app/zen').state, tray: run.tray };
     await boot((save) => { save.owned.modes.push('zen'); if (open === 'classic') save.inProgress = run; else { save.inProgress = zen; save.parked = { classic: run }; } });
-    click(S.pause); click(S.settings); click(S.showTutorial);
+    click(S.pauseButton); click(S.settings); click(S.showTutorial);
     expect(saved().inProgress?.mode).toBe('tutorial'); expect(saved().best.classic).toBe(32_000); expect(saved().stats.runs).toEqual({ classic: 1 }); if (open === 'zen') expect(saved().parked.zen).toBeDefined();
   });
   it('shows what a counted Daily earned, on the panel and as toasts', async () => {
@@ -311,9 +311,9 @@ describe('progress is never lost or misreported', () => {
     expect(document.querySelector('.home-panel')).not.toBeNull();
   });
   it('leaves an untouched Daily for later, and skips the confirm in practice', async () => {
-    await boot(); click(S.home); click(S.daily(58)); click(S.pause); click(S.giveUp); expect(document.querySelector('.home-panel')).not.toBeNull(); expect(saved().daily.records).toEqual({});
-    click(S.daily(58)); press('1', ' '); click(S.pause); click(S.giveUp); click(S.giveUp); crank(600); expect(saved().daily.records[KEY1]).toBeDefined();
-    click(S.practice); press('1', ' '); click(S.pause); click(S.giveUp); crank(600); expect(overlay()).toContain(S.dailyRunDone(58));
+    await boot(); click(S.home); click(S.daily(58)); click(S.pauseButton); click(S.giveUp); expect(document.querySelector('.home-panel')).not.toBeNull(); expect(saved().daily.records).toEqual({});
+    click(S.daily(58)); press('1', ' '); click(S.pauseButton); click(S.giveUp); click(S.giveUp); crank(600); expect(saved().daily.records[KEY1]).toBeDefined();
+    click(S.practice); press('1', ' '); click(S.pauseButton); click(S.giveUp); crank(600); expect(overlay()).toContain(S.dailyRunDone(58));
   });
   it('shows the real moves of a paused level and sells nothing that would not apply', async () => {
     const attempt = level(1); attempt.adventure!.movesLeft = 4; await boot((save) => { save.owned.modes.push('adventure'); save.profile.coins = 200; save.adventure.inProgress = attempt; }); await openCard(1);
@@ -322,7 +322,7 @@ describe('progress is never lost or misreported', () => {
   });
   it('says the run finished, not that the board was full, when a Zen run is ended', async () => {
     await boot((save) => { save.owned.modes.push('zen'); const zen = newGame('zen', 'app/zen').state; save.inProgress = { ...zen, board: zen.board.map((_, index) => index ? 0 : 1), stats: { ...zen.stats, placements: 20 } }; });
-    click(S.pause); click(S.endRun); crank(600); expect(overlay()).toContain(S.runFinished); expect(overlay()).not.toContain(S.noRoom); expect(overlay()).not.toContain('needed just 1 more');
+    click(S.pauseButton); click(S.endRun); crank(600); expect(overlay()).toContain(S.runFinished); expect(overlay()).not.toContain(S.noRoom); expect(overlay()).not.toContain('needed just 1 more');
   });
   it('announces everything a claimed mission unlocks', async () => {
     await boot((save) => { save.profile.xp = 50; save.missions = { ...save.missions, day: KEY1, slots: missions('lines15', 'lines40', 'lines80') }; save.missions.slots[0]!.progress = 15; });
@@ -330,7 +330,7 @@ describe('progress is never lost or misreported', () => {
   });
   it('counts a banked Restart for the runs mission', async () => {
     await boot((save) => { save.missions = { ...save.missions, day: KEY1, slots: missions('runs2', 'lines40', 'lines80') }; save.inProgress = played(50); });
-    click(S.pause); click(S.restart); click(S.startOver); expect(saved().missions.slots[0]?.progress).toBe(1); expect(toasts().some((line) => line.includes('XP'))).toBe(true);
+    click(S.pauseButton); click(S.restart); click(S.startOver); expect(saved().missions.slots[0]?.progress).toBe(1); expect(toasts().some((line) => line.includes('XP'))).toBe(true);
   });
   it('shows Stars after Level 50', async () => {
     await boot((save) => { save.profile = { ...save.profile, xp: 49_980 + 2490, level: 50 }; save.inProgress = lastMove(classicRun()); }); toasts(); press('1', ' '); crank(600);

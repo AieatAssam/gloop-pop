@@ -439,7 +439,7 @@ owner.github.io/gloop-pop
 | # | id | On-screen text | Target |
 |---|---|---|---|
 | 0 | lines | Clear 150 lines | 150 |
-| 1 | pops | Pop 300 popped cells | 300 |
+| 1 | pops | Pop 300 gloop cells | 300 |
 | 2 | score | Score 60,000 points in total | 60,000 |
 | 3 | combo6 | Reach combo 6 in 5 different runs | 5 |
 | 4 | bigpops | Make 10 Big Pops (8+ cells) | 10 |
@@ -585,8 +585,8 @@ Coins: E = 25, M = 50, H = 100. Conditions use run stats or lifetime totals as n
 | 26 | lines100 | Line Worker | Clear 100 lines in total. | lifetime lines ≥ 100 | E |
 | 27 | lines1000 | Line Boss | Clear 1,000 lines in total. | ≥ 1,000 | M |
 | 28 | lines5000 | Line Legend | Clear 5,000 lines in total. | ≥ 5,000 | H |
-| 29 | pops500 | Popper | Pop 500 popped cells in total. | lifetime \|P\| ≥ 500 | E |
-| 30 | pops5000 | Pop Star | Pop 5,000 popped cells in total. | ≥ 5,000 | H |
+| 29 | pops500 | Popper | Pop 500 gloop cells in total. | lifetime \|P\| ≥ 500 | E |
+| 30 | pops5000 | Pop Star | Pop 5,000 gloop cells in total. | ≥ 5,000 | H |
 | 31 | runs10 | Regular | Finish 10 runs. | finished runs (any mode, Zen ended counts) ≥ 10 | E |
 | 32 | runs100 | Hundred Runs | Finish 100 runs. | ≥ 100 | M |
 | 33 | daily1 | Daily Player | Finish a daily challenge. | counted daily finished | E |
@@ -659,7 +659,7 @@ HUD and play:
 - Rescue ring tooltip/aria: "Rescue: clear {k} more lines to charge" / "Rescue ready" / "Rescue used"
 - Rescue ring label (always shown next to the ring, so the ring explains itself): "Rescue {n}/10" while charging ({n} = lines cleared, max 10), then "Rescue ready" / "Rescue used"
 - Zen shake: "Shake! Two gloops popped to make room."
-Pause: title "Paused"; buttons "Resume", "Restart", "Home", "Settings"; Daily: "Give up" instead of "Restart"; Zen: "End run" instead of "Restart".
+Pause: title "Paused" (the pause button itself is read out as "Pause"); buttons "Resume", "Restart", "Home", "Settings"; Daily: "Give up" instead of "Restart"; Zen: "End run" instead of "Restart".
 Restart confirm (Classic with score > 0): "Start over? This run will end." buttons "Start over", "Cancel".
 Home:
 - Title logo "Gloop Pop"; level chip "Lv 7"; coins chip: a coin icon and "1,240" (aria-label "1,240 coins"; M14: a bare number did not say what it counts). The same coins chip is used on the Adventure map header.

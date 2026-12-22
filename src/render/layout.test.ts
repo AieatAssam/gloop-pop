@@ -163,8 +163,14 @@ describe('in-play toast spot (SG §11.8, §15.3)', () => {
   it('uses a free strip (never the score band) when one is tall enough, and reports the score band otherwise', () => {
     expect(toastSpot(computeLayout(412, 915, {}, true, false)).region).toBe('tray-gap');
     expect(toastSpot(computeLayout(390, 844, {}, false, false)).region).toBe('tray-gap');
-    expect(toastSpot(computeLayout(320, 568, {}, true, false)).region).toBe('score');
+    expect(toastSpot(computeLayout(320, 568, {}, false, false)).region).toBe('score');
     expect(toastSpot(computeLayout(600, 960, {}, false, false)).region).toBe('score');
+  });
+  it.each([[375, 667, 20, 0], [390, 844, 47, 34], [402, 874, 62, 34], [440, 956, 62, 34]])('covers the goal pills and never the score digits on a %i by %i iPhone with a goal strip', (width, height, top, bottom) => {
+    const layout = computeLayout(width, height, { top, bottom }, true, false); const spot = toastSpot(layout);
+    // The score digits end at about 80% of the band.
+    expect(spot.region).not.toBe('score'); expect(spot.centreY - TOAST_HEIGHT / 2).toBeGreaterThan(layout.score.y + layout.score.height * 0.8);
+    expect(spot.centreY + TOAST_HEIGHT / 2).toBeLessThanOrEqual(layout.board.y);
   });
   it('never moves a layout rect: the spot is a pure read', () => {
     const before = computeLayout(360, 760, {}, true, false);

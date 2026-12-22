@@ -1,8 +1,9 @@
 // SG §20.1: cached-style rounded sugar cubes and frost-capped hard cubes.
+import { ART_DENSITY } from './density';
 import { PALETTE } from './palette';
 import { roundRectPath } from './silhouette';
 
-const SPRITE_DPR = 2; const SPRITE_PAD = 2; const MAX_SPRITES = 16;
+const SPRITE_DPR = ART_DENSITY; const SPRITE_PAD = 2; const MAX_SPRITES = 16;
 const sprites = new Map<string, HTMLCanvasElement>();
 
 /** Draws the cached sprite of a cube (SG §20.1), so a board full of cubes costs one image copy each per frame. */

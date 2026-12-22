@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canvasDpr, createCanvasSurface, createFastFrameDetector, createSlowFrameDetector, MAX_CANVAS_PIXELS, RECOVER_MS } from './canvas';
+import { canvasDpr, createCanvasSurface, createFastFrameDetector, createSlowFrameDetector, RECOVER_MS } from './canvas';
+import { artDensity, displayLimits, IOS_MAX_CANVAS_PIXELS, MAX_CANVAS_PIXELS } from './density';
 
 describe('canvasDpr', () => {
   it('keeps the cap of 2 on phone-sized canvases', () => {
@@ -67,11 +68,11 @@ describe('createFastFrameDetector', () => {
 describe('createCanvasSurface DPR recovery', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  function makeSurface(dpr: number) {
-    vi.stubGlobal('window', { devicePixelRatio: dpr });
+  function makeSurface(dpr: number, ios = false, width = 360, height = 760) {
+    vi.stubGlobal('devicePixelRatio', dpr);
     const canvas = { width: 0, height: 0, style: { width: '', height: '' }, getContext: () => ({ setTransform: () => undefined }) };
-    const surface = createCanvasSurface(canvas as unknown as HTMLCanvasElement);
-    surface.resize(360, 760);
+    const surface = createCanvasSurface(canvas as unknown as HTMLCanvasElement, displayLimits(ios));
+    surface.resize(width, height);
     return surface;
   }
   // Feeds slow frames until the DPR steps down once (a 2 s slow window), so one call is exactly one drop.
@@ -109,5 +110,30 @@ describe('createCanvasSurface DPR recovery', () => {
     slowFrames(surface);
     fastFrames(surface, RECOVER_MS * 10);
     expect(surface.dpr).toBe(1.5);
+  });
+
+  it.each([[3, 402, 874], [3, 440, 956], [2, 1180, 820], [2, 1376, 1032], [2.752, 750, 1000]])('draws every iOS screen at its own sharpness (%dx, %d by %d)', (dpr, width, height) => {
+    expect(makeSurface(dpr, true, width, height).dpr).toBeCloseTo(dpr, 1);
+    expect(width * height * dpr * dpr).toBeLessThanOrEqual(IOS_MAX_CANVAS_PIXELS * 1.01);
+  });
+
+  it('steps an iPhone down through 2 when that makes frames faster', () => {
+    const surface = makeSurface(3, true);
+    for (let i = 0; i < 400 && surface.dpr === 3; i += 1) surface.reportFrame(45);
+    expect(surface.dpr).toBe(2);
+    for (let i = 0; i < 400 && surface.dpr === 2; i += 1) surface.reportFrame(30);
+    expect(surface.dpr).toBe(1.5);
+  });
+
+  it('goes back to full sharpness when the system holds the page at 30 fps', () => {
+    const surface = makeSurface(3, true);
+    for (let i = 0; i < 2000; i += 1) surface.reportFrame(33.3);
+    expect(surface.dpr).toBe(3);
+  });
+
+  it('keeps cached artwork at 2x except on a 3x iPhone', () => {
+    expect(artDensity(3, displayLimits(false))).toBe(2);
+    expect(artDensity(1, displayLimits(true))).toBe(2);
+    expect(artDensity(3, displayLimits(true))).toBe(3);
   });
 });

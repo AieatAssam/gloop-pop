@@ -64,8 +64,8 @@ const RESCUE_RING_BOTTOM = 47;
 
 /** Where an in-play toast sits. It is an overlay: it never changes any rect in the layout. */
 export interface ToastSpot {
-  /** Which free space the toast uses: the gap under the combo band, the gap above the score band, or the score band (no free space fits). */
-  region: 'tray-gap' | 'top-gap' | 'score' | 'landscape';
+  /** Which free space the toast uses: the gap under the combo band, the gap above the score band, the goal strip, or the score band (no free space and no goal strip). */
+  region: 'tray-gap' | 'top-gap' | 'goal-strip' | 'score' | 'landscape';
   /** Centre y of the toast, CSS px. */
   centreY: number;
 }
@@ -74,7 +74,8 @@ export interface ToastSpot {
  * spec-note: The in-play toast is an overlay, so it reserves no layout space (round 13 removed the 40 px lane that had cost the board and tray). It sits in the first free strip that is at least TOAST_HEIGHT tall, checked in this order:
  *   1. tray-gap: from below the rescue ring to the top of the first tray slot (gap C plus the 4 px tray margin). Free of every drawn item.
  *   2. top-gap: from the bottom of the top bar to the top of the score band (gap A). Free of every drawn item.
- *   3. score: no strip fits on 320x568, 360x640, 360x760 with a goal strip, and the tablet. The toast then covers the score band's centre for its short life. The top bar is not used: its only wide middle holds the Daily pill, which is a button and must never be covered.
+ *   3. goal-strip: no free strip fits, but the goal strip is shown (most phones in Classic). The toast covers those two pills for its short life. They change slowly, while the score is what the player watches after every move, so the score stays readable.
+ *   4. score: no free strip and no goal strip (320x568 and the tablet). The toast then covers the score band's centre. The top bar is not used: its only wide middle holds the Daily pill, which is a button and must never be covered.
  * Landscape keeps its old placement (24 px below the board top).
  * spec-note: Only Classic draws the rescue ring. In other modes the combo band is free below the ring line, so the first strip starts at the combo band top. That keeps the toast off the Adventure moves counter (score band) at 320x568, 360x760 and 412x915.
  */
@@ -86,6 +87,7 @@ export function toastSpot(layout: Layout, rescueRing = true): ToastSpot {
   const topGapTop = layout.topBar.y + layout.topBar.height;
   const topGapBottom = layout.score.y;
   if (topGapBottom - topGapTop >= TOAST_HEIGHT) return { region: 'top-gap', centreY: (topGapTop + topGapBottom) / 2 };
+  if (layout.goalStrip.height > 0) return { region: 'goal-strip', centreY: Math.min(layout.goalStrip.y + layout.goalStrip.height / 2, layout.board.y - TOAST_HEIGHT / 2) };
   return { region: 'score', centreY: layout.score.y + layout.score.height / 2 };
 }
 
