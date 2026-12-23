@@ -292,6 +292,7 @@ export async function bootApp(): Promise<void> {
   const renderLoop = startRenderLoop((frame) => {
     currentFrame = frame;
     if (window.innerWidth !== measuredWidth || window.innerHeight !== measuredHeight) resize();
+    if (surface.beginFrame()) pausedFrameDrawn = false;
     const elapsedMs = frame.realNow; const dtMs = frame.realDt;
     renderElapsed = elapsedMs;
     if (!firstFrameDrawn) { firstFrameDrawn = true; if (isNativeRuntime()) window.setTimeout(initAudioOnFirstInput, 60); }
@@ -334,7 +335,7 @@ export async function bootApp(): Promise<void> {
     updateTutorial(elapsedMs);
     updateOverlay();
     pausedFrameDrawn = frozenPause;
-    }, (elapsed) => { if (surface.reportFrame(currentFrame?.realDt ?? elapsed)) pausedFrameDrawn = false; if (autoplay && router.current === 'play' && !paused && session.state.status === 'rescueOffer') { if (rescueOfferAt < 0) rescueOfferAt = renderElapsed; if (renderElapsed - rescueOfferAt >= 600) { rescueOfferAt = -1; apply({ type: 'useRescue' }); } } else if (session.state.status !== 'rescueOffer') rescueOfferAt = -1; if (autoplay && router.current === 'play' && !paused && session.state.status === 'playing' && renderElapsed >= autoplayAt) { autoplayAt = renderElapsed + autoplayInterval; enableAudio(); const move = demoMega && session.state.moves === 0 ? { slot: 0 as const, row: 3, col: 3 } : botRng && dbg ? dbg.chooseBotMove(session.state, botRng) : undefined; if (move) apply({ type: 'place', slot: move.slot, row: move.row, col: move.col }); } });
+    }, (elapsed) => { surface.reportFrame(currentFrame?.realDt ?? elapsed); if (autoplay && router.current === 'play' && !paused && session.state.status === 'rescueOffer') { if (rescueOfferAt < 0) rescueOfferAt = renderElapsed; if (renderElapsed - rescueOfferAt >= 600) { rescueOfferAt = -1; apply({ type: 'useRescue' }); } } else if (session.state.status !== 'rescueOffer') rescueOfferAt = -1; if (autoplay && router.current === 'play' && !paused && session.state.status === 'playing' && renderElapsed >= autoplayAt) { autoplayAt = renderElapsed + autoplayInterval; enableAudio(); const move = demoMega && session.state.moves === 0 ? { slot: 0 as const, row: 3, col: 3 } : botRng && dbg ? dbg.chooseBotMove(session.state, botRng) : undefined; if (move) apply({ type: 'place', slot: move.slot, row: move.row, col: move.col }); } });
 
   function apply(action: Action): void {
     if (action.type === 'place') dbg?.clearAudioTrace();

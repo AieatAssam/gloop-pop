@@ -75,13 +75,27 @@ describe('createCanvasSurface DPR recovery', () => {
     surface.resize(width, height);
     return surface;
   }
+  // One drawn frame is reported, then the next one starts, as in the game loop.
+  const report = (surface: ReturnType<typeof makeSurface>, ms: number) => { surface.reportFrame(ms); return surface.beginFrame(); };
   // Feeds slow frames until the DPR steps down once (a 2 s slow window), so one call is exactly one drop.
-  const slowFrames = (surface: ReturnType<typeof makeSurface>) => { const before = surface.dpr; for (let i = 0; i < 2000 && surface.dpr === before; i += 1) surface.reportFrame(30); };
-  const fastFrames = (surface: ReturnType<typeof makeSurface>, ms: number) => { for (let t = 0; t < ms; t += 16) surface.reportFrame(16); };
+  const slowFrames = (surface: ReturnType<typeof makeSurface>) => { const before = surface.dpr; for (let i = 0; i < 2000 && surface.dpr === before; i += 1) report(surface, 30); };
+  const fastFrames = (surface: ReturnType<typeof makeSurface>, ms: number) => { for (let t = 0; t < ms; t += 16) report(surface, 16); };
+
+  it('never clears a frame that was just drawn: a new resolution waits for the next frame', () => {
+    const surface = makeSurface(2);
+    const before = surface.canvas.width;
+    for (let i = 0; i < 400; i += 1) surface.reportFrame(30);
+    expect(surface.canvas.width).toBe(before);
+    expect(surface.dpr).toBe(2);
+    expect(surface.beginFrame()).toBe(true);
+    expect(surface.canvas.width).toBeLessThan(before);
+    expect(surface.dpr).toBeLessThan(2);
+    expect(surface.beginFrame()).toBe(false);
+  });
 
   it('stays at DPR 2 on a phone through a cold start of long frames', () => {
     const surface = makeSurface(2);
-    for (let i = 0; i < 10; i += 1) surface.reportFrame(200);
+    for (let i = 0; i < 10; i += 1) report(surface, 200);
     fastFrames(surface, 30000);
     expect(surface.dpr).toBe(2);
   });
@@ -119,15 +133,15 @@ describe('createCanvasSurface DPR recovery', () => {
 
   it('steps an iPhone down through 2 when that makes frames faster', () => {
     const surface = makeSurface(3, true);
-    for (let i = 0; i < 400 && surface.dpr === 3; i += 1) surface.reportFrame(45);
+    for (let i = 0; i < 400 && surface.dpr === 3; i += 1) report(surface, 45);
     expect(surface.dpr).toBe(2);
-    for (let i = 0; i < 400 && surface.dpr === 2; i += 1) surface.reportFrame(30);
+    for (let i = 0; i < 400 && surface.dpr === 2; i += 1) report(surface, 30);
     expect(surface.dpr).toBe(1.5);
   });
 
   it('goes back to full sharpness when the system holds the page at 30 fps', () => {
     const surface = makeSurface(3, true);
-    for (let i = 0; i < 2000; i += 1) surface.reportFrame(33.3);
+    for (let i = 0; i < 2000; i += 1) report(surface, 33.3);
     expect(surface.dpr).toBe(3);
   });
 

@@ -9,7 +9,9 @@ export interface CanvasSurface {
   height: number;
   dpr: number;
   resize(width: number, height: number): boolean;
-  reportFrame(frameMs: number): boolean;
+  /** Call before drawing. Applies a waiting resolution change and returns true when it cleared the canvas. */
+  beginFrame(): boolean;
+  reportFrame(frameMs: number): void;
 }
 
 /** The DPR used for a canvas of this CSS size: capped at the device limit and at the pixel budget, never below 1. */
@@ -80,6 +82,7 @@ export function createCanvasSurface(canvas: HTMLCanvasElement, limits: DisplayLi
   let height = 0;
   let dprCap = Math.min(pixelRatio(), limits.maxDpr);
   let dpr = dprCap;
+  let sizeChanged = false;
   let dprMax = dprCap;
   let recoveries = 0;
   let frameMean = 0;
@@ -89,6 +92,7 @@ export function createCanvasSurface(canvas: HTMLCanvasElement, limits: DisplayLi
   let fast = createFastFrameDetector(RECOVER_MS);
 
   const applySize = (): void => {
+    sizeChanged = false;
     dpr = canvasDpr(dprCap, width, height, limits.maxPixels);
     canvas.width = Math.max(1, Math.round(width * dpr));
     canvas.height = Math.max(1, Math.round(height * dpr));
@@ -113,6 +117,12 @@ export function createCanvasSurface(canvas: HTMLCanvasElement, limits: DisplayLi
       applySize();
       return true;
     },
+    beginFrame() {
+      if (!sizeChanged) return false;
+      applySize();
+      return true;
+    },
+    // spec-note: Frames are reported after they are drawn, and resizing a canvas clears it. Resizing here showed one blank frame at every resolution change, so the new size waits for beginFrame.
     reportFrame(frameMs) {
       frameMean += (Math.min(frameMs, 100) - frameMean) * 0.05;
       if (dprCap < dprMax && recoveries < MAX_RECOVERIES) {
@@ -121,18 +131,17 @@ export function createCanvasSurface(canvas: HTMLCanvasElement, limits: DisplayLi
           dprCap = dprCap < 1.5 ? 1.5 : dprCap < 2 ? Math.min(2, dprMax) : dprMax;
           meanBeforeDrop = 0;
           fast = createFastFrameDetector(RECOVER_MS * (recoveries + 1));
-          applySize();
-          return true;
+          sizeChanged = true;
+          return;
         }
       }
-      if (!slow.report(frameMs) || dprCap <= 1.25 || !dropsHelp) return false;
+      if (!slow.report(frameMs) || dprCap <= 1.25 || !dropsHelp) return;
       // spec-note: iOS holds web pages at 30 fps in Low Power Mode. Fewer pixels cannot help there, so when the first drop leaves the frame time where it was, the full sharpness comes back and stays.
-      if (limits.systemMayCapFrames && meanBeforeDrop > 0 && meanBeforeDrop < 36 && frameMean > meanBeforeDrop * 0.95) { dropsHelp = false; dprCap = dprMax; applySize(); return true; }
+      if (limits.systemMayCapFrames && meanBeforeDrop > 0 && meanBeforeDrop < 36 && frameMean > meanBeforeDrop * 0.95) { dropsHelp = false; dprCap = dprMax; sizeChanged = true; return; }
       meanBeforeDrop = frameMean;
       dprCap = dprCap > 2 ? 2 : dprCap > 1.5 ? 1.5 : 1.25;
       fast = createFastFrameDetector(RECOVER_MS * (recoveries + 1));
-      applySize();
-      return true;
+      sizeChanged = true;
     },
   };
 }
