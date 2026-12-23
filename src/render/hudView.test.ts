@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawSteadyText } from './hudView';
+import { drawSteadyText, pointsLeft } from './hudView';
 import { PALETTE } from './palette';
 
 // A fake 2D context that records where each glyph is drawn. Digits and the comma have fixed widths, as in a fixed-width font.
@@ -41,5 +41,12 @@ describe('score digit slots (SG §9.13.i)', () => {
     expect(drawn.map((glyph) => glyph.glyph)).toEqual(['1', ',', '0', '0', '0']);
     expect(drawn[2]!.x - drawn[0]!.x).toBeCloseTo(15 + 12 + 15, 6);
     expect(drawn[3]!.x - drawn[2]!.x).toBeCloseTo(30, 6);
+  });
+});
+
+describe('points left to the best score', () => {
+  it('stays a whole number while the score counts up', () => {
+    expect(pointsLeft(24180, 20517.196)).toBe(3663);
+    expect(pointsLeft(24180, 24180.4)).toBe(0);
   });
 });
