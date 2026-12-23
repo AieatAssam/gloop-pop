@@ -1,0 +1,5 @@
+// Draws the small characters used on the store pictures with the same jelly shading as the app icon.
+import { readFileSync, writeFileSync } from 'node:fs'; import { createRaster } from '../../tools/raster.mjs'; import { drawJelly, drawJellyFace } from '../../tools/jelly.mjs';
+const p = JSON.parse(readFileSync(new URL('../../docs/art/palette.json', import.meta.url))); const c = { ink: p.face.ink, blush: p.face.blush, white: '#FFFFFF', mouth: p.face.mouthInside, tongue: p.face.tongue, ...p.flavour };
+for (const [f, w, h, grin] of [['apple', 2, 1.5, true], ['cherry', 1.5, 1.5, true], ['blueberry', 2, 1.3, false], ['lemon', 1.5, 1.4, true], ['bubblegum', 1.6, 1.6, false], ['grape', 1.5, 1.6, true], ['orange', 1.7, 1.4, true]]) {
+  const k = 150, W = Math.ceil(w * k + 200), H = Math.ceil(h * k + 200), im = createRaster(W, H); drawJelly(im, 100, 100, w * k, h * k, k, c[f], { sag: .06, glow: .3 }); drawJellyFace(im, W / 2, 100 + h * k * .56, k * 1.15, c, f, grin); writeFileSync(`st-${f}.png`, await im.encodePNG()); }

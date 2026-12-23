@@ -1,0 +1,14 @@
+// Runs the same app files in headless Chrome at iPad Pro 13-inch size (1032 x 1376 points, 2x) with its safe areas.
+import http from 'node:http'; import fs from 'node:fs'; import { spawn } from 'node:child_process';
+const S = new URL('.', import.meta.url).pathname; const T = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', mp3: 'audio/mpeg', woff2: 'font/woff2', json: 'application/json', webmanifest: 'application/json' };
+export async function open({ url, width, height, dpr, touch = true, insets }) {
+  const srv = http.createServer((q, r) => { const p = decodeURIComponent(q.url.split('?')[0]); const f = S + 'Shots.app/public' + (p === '/' ? '/index.html' : p); if (p.includes('..') || !fs.existsSync(f)) { r.statusCode = 404; r.end(); return; } r.setHeader('content-type', T[f.split('.').pop()] ?? 'application/octet-stream'); fs.createReadStream(f).pipe(r); });
+  if (!url) { await new Promise((ok) => srv.listen(47614, '127.0.0.1', ok)); url = 'http://127.0.0.1:47614/'; }
+  const dir = fs.mkdtempSync(S + 'chrome-'); const c = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--no-first-run', '--hide-scrollbars', '--mute-audio', '--force-color-profile=srgb', '--allow-file-access-from-files', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const port = await new Promise((ok) => c.stderr.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(d); if (m) ok(m[1]); }));
+  const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok) => { ws.onopen = ok; });
+  let id = 0; const wait = new Map(); ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); } }; const send = (method, params = {}) => new Promise((ok, no) => { const n = ++id; wait.set(n, (m) => m.error ? no(new Error(method + ': ' + m.error.message)) : ok(m.result)); ws.send(JSON.stringify({ id: n, method, params })); });
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: touch }); if (touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true }); if (insets) await send('Emulation.setSafeAreaInsetsOverride', { insets });
+  await send('Page.enable'); await send('Page.navigate', { url });
+  return { send, goto: (u) => send('Page.navigate', { url: u }), shot: async (file, transparent) => { if (transparent) await send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } }); fs.writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }, close: () => { c.kill(); srv.close(); } };
+}

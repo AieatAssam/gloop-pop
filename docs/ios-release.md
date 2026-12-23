@@ -69,19 +69,12 @@ Saves live in the web view's local storage and are removed with the app.
 
 - [ ] Register the bundle ID and create the app record.
 - [ ] Upload the archive, then test it in TestFlight on a real iPhone.
-- [ ] Upload screenshots (iPhone 6.9-inch and iPad 13-inch). Check the current sizes in App Store Connect Help.
+- [ ] Upload the pictures and previews from `app-store/` (large and medium iPhone, iPad 13-inch). Check the current sizes in App Store Connect Help.
 - [ ] App Privacy: **Data Not Collected**.
 - [ ] Age rating questionnaire: no to every content question. Do not pick the Kids category unless you want its extra review rules.
 - [ ] Publish the updated privacy page (merge to `main`) before submitting.
 - [ ] Add a contact for App Review. No sign-in is needed.
 
-## Listing text
+## Listing text, pictures and previews
 
-- Name: `Gloop Pop`
-- Subtitle (max 30): `Jelly block puzzle`
-- Category: Games → Puzzle
-- Keywords (max 100): `jelly,block,puzzle,blocks,daily,offline,casual,relax,rows,grid,zen,combo,levels`
-- Support URL: https://github.com/AieatAssam/gloop-pop/issues
-- Marketing URL: https://aieatassam.github.io/gloop-pop/
-- Privacy policy URL: https://aieatassam.github.io/gloop-pop/privacy.html
-- Description: use the full description in `play-store/listing.md`.
+Everything for App Store Connect is in [`app-store/listing.md`](../app-store/listing.md): text, privacy and age rating answers, review notes, pictures and preview videos.
