@@ -32,6 +32,25 @@ xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
 
 Then use Xcode → Window → Organizer → Distribute App.
 
+## TestFlight from GitHub Actions (`.github/workflows/ios-testflight.yml`)
+
+Each push to `main` that changes the app runs the full check, builds, signs and uploads to App Store Connect. Actions → iOS TestFlight → Run workflow does the same by hand. Without the secrets the job says so and does nothing. The version is today's date in UTC and the build number is `<run>.<attempt>`, so it rises by itself. Apple needs some minutes to process a build before it shows in TestFlight.
+
+The setup and secret names are the same as in the cyber-race repository. Both apps are on the same team, so everything except the profile can be reused. GitHub cannot copy secrets between repositories, so set them again under Settings → Secrets and variables → Actions:
+
+| Secret | Value |
+|---|---|
+| `APPLE_CERTS_P12` | The Apple Distribution certificate with its private key as a `.p12`, base64. Same as cyber-race |
+| `APPLE_CERTS_PASSWORD` | Password of that `.p12`. Same as cyber-race |
+| `APPLE_IOS_PROFILE` | **New:** App Store Connect provisioning profile for `net.aieat.gloop-pop`, base64 |
+| `ASC_KEY_P8` | The whole text of the App Store Connect API key. Same as cyber-race |
+| `ASC_KEY_ID` | The key's ID. Same as cyber-race |
+| `ASC_ISSUER_ID` | The issuer ID. Same as cyber-race |
+
+To make the profile: developer.apple.com → Certificates, Identifiers & Profiles → Profiles → + → App Store Connect, pick `net.aieat.gloop-pop` and the Apple Distribution certificate that is in the `.p12`, then download it. Profiles last a year.
+
+The app record must exist in App Store Connect before the first upload. In TestFlight, create an internal group with automatic distribution, so testers get each build without extra steps.
+
 ## App configuration
 
 | Setting | Value |
@@ -72,7 +91,7 @@ Saves live in the web view's local storage and are removed with the app.
 - [ ] Upload the pictures and previews from `app-store/` (large and medium iPhone, iPad 13-inch). Check the current sizes in App Store Connect Help.
 - [ ] App Privacy: **Data Not Collected**.
 - [ ] Age rating questionnaire: no to every content question. Do not pick the Kids category unless you want its extra review rules.
-- [ ] Publish the updated privacy page (merge to `main`) before submitting.
+- [ ] Publish the privacy and support pages (merge to `main`) before submitting.
 - [ ] Add a contact for App Review. No sign-in is needed.
 
 ## Listing text, pictures and previews

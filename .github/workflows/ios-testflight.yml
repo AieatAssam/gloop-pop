@@ -1,0 +1,159 @@
+name: iOS TestFlight
+
+# Every push to main that changes the app uploads a build to App Store Connect.
+# Submitting one for review stays a manual step there.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "ios/**"
+      - "index.html"
+      - "package*.json"
+      - "capacitor.config.json"
+      - "vite.config.ts"
+      - ".env"
+      - ".github/workflows/ios-testflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  # Never cancel an upload half-way through.
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: Build and upload
+    if: github.ref == 'refs/heads/main'
+    # GitHub's Xcode 27 image. macos-latest still has Xcode 26.
+    # The machine is deleted after the run, and the signing files with it.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      READY: ${{ secrets.APPLE_CERTS_P12 != '' && secrets.APPLE_CERTS_PASSWORD != '' && secrets.APPLE_IOS_PROFILE != '' && secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}
+    steps:
+      # Without the secrets a push must not fail, so the job builds nothing and says so.
+      - name: Check for signing secrets
+        if: env.READY != 'true'
+        run: echo "::notice::The Apple signing secrets are not all set, so nothing was sent to TestFlight. See docs/ios-release.md."
+
+      - name: Checkout
+        if: env.READY == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: env.READY == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Version is today's date (UTC) without leading zeros. The build number rises with every run and every re-run.
+      - name: Set version
+        if: env.READY == 'true'
+        run: |
+          set -euo pipefail
+          version=$(date -u +%Y.%-m.%-d)
+          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          echo "Gloop Pop $version ($build)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install dependencies
+        if: env.READY == 'true'
+        run: npm ci
+
+      - name: Check project
+        if: env.READY == 'true'
+        run: npm run check
+
+      # Must come after the check, which leaves a /gloop-pop/ bundle in dist.
+      - name: Build web app and sync Capacitor
+        if: env.READY == 'true'
+        run: npm run build:ios
+
+      # Signed in a later step, so the certificate is not on the machine while npm packages run.
+      - name: Archive
+        if: env.READY == 'true'
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/GloopPop.xcarchive" -quiet \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" CODE_SIGNING_ALLOWED=NO archive
+
+      - name: Check archive
+        if: env.READY == 'true'
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/GloopPop.xcarchive/Products/Applications/App.app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$BUILD"
+          if grep -q '/gloop-pop/assets/' "$app/public/index.html"; then
+            echo "::error::The app contains the website bundle, which shows a blank screen."
+            exit 1
+          fi
+
+      - name: Sign for the App Store
+        if: env.READY == 'true'
+        env:
+          CERTS: ${{ secrets.APPLE_CERTS_P12 }}
+          CERTS_PASSWORD: ${{ secrets.APPLE_CERTS_PASSWORD }}
+          PROFILE: ${{ secrets.APPLE_IOS_PROFILE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          pass=$(uuidgen)
+          echo "$CERTS" | base64 -d > "$RUNNER_TEMP/certs.p12"
+          echo "$PROFILE" | base64 -d > "$RUNNER_TEMP/ios.mobileprovision"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security import "$RUNNER_TEMP/certs.p12" -P "$CERTS_PASSWORD" -k "$keychain" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+          security cms -D -i "$RUNNER_TEMP/ios.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          field() { plutil -extract "$1" raw "$RUNNER_TEMP/profile.plist"; }
+          app_id=$(field Entitlements.application-identifier)
+          if [ "${app_id#*.}" != "net.aieat.gloop-pop" ]; then
+            echo "::error::APPLE_IOS_PROFILE is for ${app_id#*.}, not net.aieat.gloop-pop."
+            exit 1
+          fi
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          cp "$RUNNER_TEMP/ios.mobileprovision" "$profiles/$(field UUID).mobileprovision"
+
+          options="$RUNNER_TEMP/options.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert signingStyle -string manual "$options"
+          plutil -insert signingCertificate -string "Apple Distribution" "$options"
+          plutil -insert teamID -string "$(field TeamIdentifier.0)" "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          plutil -insert provisioningProfiles -dictionary "$options"
+          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:net.aieat.gloop-pop string $(field UUID)" "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/GloopPop.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$options"
+          test -f "$RUNNER_TEMP/export/App.ipa"
+
+      - name: Upload to TestFlight
+        if: env.READY == 'true'
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/keys"
+          mkdir -p "$API_PRIVATE_KEYS_DIR"
+          printf '%s\n' "$KEY" > "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8"
+          # altool has been known to report an error and still exit 0, so read what it says too.
+          xcrun altool --upload-package "$RUNNER_TEMP/export/App.ipa" --api-key "$KEY_ID" --api-issuer "$ISSUER" 2>&1 | tee "$RUNNER_TEMP/upload.log"
+          if grep -q "ERROR" "$RUNNER_TEMP/upload.log"; then exit 1; fi
