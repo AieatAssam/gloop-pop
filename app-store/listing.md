@@ -60,8 +60,8 @@ blocks,brain,casual,relax,offline,daily,rows,lines,grid,zen,combo,levels,merge,c
 
 ## Links and rights
 
-- Support URL (required): https://github.com/AieatAssam/gloop-pop/issues
-  **Check before submitting:** Apple says this page "must lead to actual contact information". The issues page has no email address, phone number or postal address, so App Review may reject it. A page with a contact email is safer.
+- Support URL (required): https://aieatassam.github.io/gloop-pop/support.html (page source: `public/support.html`, published with the web build)
+  Contact is through GitHub issues. Apple says the page "must lead to actual contact information", so if App Review objects, add an email address to it.
 - Marketing URL: https://aieatassam.github.io/gloop-pop/
 - Privacy policy URL: https://aieatassam.github.io/gloop-pop/privacy.html
 - Copyright (required): `2026 ` followed by the name of the person or company that owns the app. Apple adds the © itself.
