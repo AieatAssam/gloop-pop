@@ -26,14 +26,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Same numbering as STRATA 2062: version YYYY.M.D, build YYMMDDNN. NN restarts at 01 each day (UTC).
+  # A tag such as ios-v2026.12.24.1 reserves the number, so no two uploads share one. The tag starts no other workflow.
+  # Its own job, because only this step may write to the repository.
+  version:
+    name: Pick build number
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    env:
+      READY: ${{ secrets.APPLE_CERTS_P12 != '' && secrets.APPLE_CERTS_PASSWORD != '' && secrets.APPLE_IOS_PROFILE != '' && secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}
+    steps:
+      - name: Pick and reserve the number
+        id: version
+        if: env.READY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          IFS=. read -r y m d <<< "$(date -u +%Y.%-m.%-d)"
+          version="$y.$m.$d"
+          refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/ios-v$version." --jq '.[].ref')
+          last=$(sed -nE 's/^.*\.([0-9]+)$/\1/p' <<< "$refs" | sort -n | tail -n 1)
+          n=$(( ${last:-0} + 1 ))
+          if (( n > 99 )); then
+            echo "::error::Already 99 iOS builds for $version."
+            exit 1
+          fi
+          build=$(printf '%02d%02d%02d%02d' $((y - 2000)) "$m" "$d" "$n")
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/ios-v$version.$n" -f "sha=$GITHUB_SHA" --silent
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Gloop Pop $version ($build)" >> "$GITHUB_STEP_SUMMARY"
+
   testflight:
     name: Build and upload
+    needs: version
     if: github.ref == 'refs/heads/main'
     # GitHub's Xcode 27 image. macos-latest still has Xcode 26.
     # The machine is deleted after the run, and the signing files with it.
     runs-on: xcode-27
     timeout-minutes: 45
     env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
       READY: ${{ secrets.APPLE_CERTS_P12 != '' && secrets.APPLE_CERTS_PASSWORD != '' && secrets.APPLE_IOS_PROFILE != '' && secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}
     steps:
       # Without the secrets a push must not fail, so the job builds nothing and says so.
@@ -53,17 +94,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-
-      # Version is today's date (UTC) without leading zeros. The build number rises with every run and every re-run.
-      - name: Set version
-        if: env.READY == 'true'
-        run: |
-          set -euo pipefail
-          version=$(date -u +%Y.%-m.%-d)
-          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "BUILD=$build" >> "$GITHUB_ENV"
-          echo "Gloop Pop $version ($build)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install dependencies
         if: env.READY == 'true'

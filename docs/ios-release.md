@@ -27,14 +27,14 @@ Command-line archive. Keep build output outside the repository: iCloud adds file
 ```sh
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
   -destination 'generic/platform=iOS' -archivePath ~/Library/Developer/Xcode/Archives/GloopPop.xcarchive \
-  MARKETING_VERSION=2026.12.21 CURRENT_PROJECT_VERSION=1 archive
+  MARKETING_VERSION=2026.12.21 CURRENT_PROJECT_VERSION=26122101 archive
 ```
 
 Then use Xcode → Window → Organizer → Distribute App.
 
 ## TestFlight from GitHub Actions (`.github/workflows/ios-testflight.yml`)
 
-Each push to `main` that changes the app runs the full check, builds, signs and uploads to App Store Connect. Actions → iOS TestFlight → Run workflow does the same by hand. Without the secrets the job says so and does nothing. The version is today's date in UTC and the build number is `<run>.<attempt>`, so it rises by itself. Apple needs some minutes to process a build before it shows in TestFlight.
+Each push to `main` that changes the app runs the full check, builds, signs and uploads to App Store Connect. Actions → iOS TestFlight → Run workflow does the same by hand. Without the secrets the job says so and does nothing. Numbers follow STRATA 2062: the version is today's date in UTC (`2026.12.24`) and the build number is `YYMMDDNN` (`26122401`), where `NN` restarts at 01 each day. Each build reserves its number with a tag such as `ios-v2026.12.24.1`. For a build uploaded by hand, use a number no tag has taken and add its tag, or the next automatic upload may repeat it. Apple needs some minutes to process a build before it shows in TestFlight.
 
 The setup and secret names are the same as in the cyber-race repository. Both apps are on the same team, so everything except the profile can be reused. GitHub cannot copy secrets between repositories, so set them again under Settings → Secrets and variables → Actions:
 
@@ -58,7 +58,7 @@ The app record must exist in App Store Connect before the first upload. In TestF
 | Bundle ID | `net.aieat.gloop-pop` (Apple does not allow the underscore in the Android ID). Permanent once an app record exists |
 | Team | `2V62NW5UT6` |
 | Devices | iPhone portrait; iPad in every orientation |
-| Version | `MARKETING_VERSION` takes at most three numbers: `YYYY.M.D`, no leading zeros. The `N` of Android's `YYYY.MM.DD.N` goes in `CURRENT_PROJECT_VERSION`, which must rise for each upload of the same version |
+| Version | `MARKETING_VERSION` takes at most three numbers: `YYYY.M.D`, no leading zeros. `CURRENT_PROJECT_VERSION` is `YYMMDDNN` and must rise for each upload. Android keeps its own `YYYYMMDDNN` codes, because Google Play refuses a code lower than one already uploaded |
 | Encryption | `ITSAppUsesNonExemptEncryption` is `false` |
 | Photos | `NSPhotoLibraryAddUsageDescription` covers "Save Image" in the share sheet |
 | Privacy manifest | `PrivacyInfo.xcprivacy`: no tracking, no collected data |
