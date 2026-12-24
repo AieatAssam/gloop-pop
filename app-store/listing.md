@@ -79,10 +79,14 @@ blocks,brain,casual,relax,offline,daily,rows,lines,grid,zen,combo,levels,merge,c
 | iPhone, large display (6 pictures) | `screenshots/iphone-large/` | 1320×2868 |
 | iPhone, medium display (6 pictures) | `screenshots/iphone-medium/` | 1206×2622 |
 | iPad 13-inch (6 pictures) | `screenshots/ipad-13/` | 2064×2752 |
+| Header | `creative/header.png` | 3840×1646 |
+| Search results | `creative/search-results.png` | 3840×2560 |
 | iPhone preview | `video/iphone-preview.mp4` | 886×1920, 26.5 s |
 | iPad preview | `video/ipad-preview.mp4` | 1200×1600, 26.5 s |
 
 Upload the pictures in number order. The iPad set is required because the app runs on iPad. App Store Connect picks the preview's cover picture at 5 seconds, which shows the Mega Pop. `source/README.md` says how to retake everything after a visual change.
+
+The header and search results images are optional and show on iOS and iPadOS 27 or later. Upload them on the **Header and Search Results** tab under Product Page Information, then check the crops with **Preview**. Apple may crop the edges, so the main characters stay in the middle. Neither has text, so they work in every language.
 
 ## App Privacy
 

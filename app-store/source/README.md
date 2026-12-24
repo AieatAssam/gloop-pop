@@ -11,4 +11,6 @@ Needs macOS with Xcode, Node 24, ffmpeg and Google Chrome (Chrome only lays out 
 5. `node stickers.mjs`, `node store.mjs`, `DEVICE=iphone node preview.mjs`, `DEVICE=ipad node preview.mjs`. These write into `../screenshots` and `../video`.
 6. Run plain `npm run build:ios` again so no test hook reaches a release build, and `xcrun simctl uninstall $SIM net.aieat.gloop-pop.shots`.
 
+The header and search results images come from `node creative.mjs`. It draws them with the game's own code from `src/render/`, so it needs neither the simulator nor steps 1 to 4. The board on the search image is a made-up position.
+
 Captions are in `store.mjs` and `preview.mjs`. Colours come from `docs/art/palette.json`.
